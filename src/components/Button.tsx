@@ -7,6 +7,7 @@ import {
   ViewStyle,
   TextStyle,
   TouchableOpacityProps,
+  Platform,
 } from 'react-native';
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from '../constants/theme';
 
@@ -137,6 +138,8 @@ export const Button: React.FC<ButtonProps> = ({
   );
 };
 
+const SANS_BUTTON = Platform.OS === 'android' ? 'sans-serif-medium' : undefined;
+
 const styles = StyleSheet.create({
   baseContainer: {
     flexDirection: 'row',
@@ -146,6 +149,7 @@ const styles = StyleSheet.create({
   },
   baseText: {
     ...TYPOGRAPHY.button,
+    fontFamily: SANS_BUTTON,
     textAlign: 'center',
     includeFontPadding: false,
   },

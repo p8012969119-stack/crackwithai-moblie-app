@@ -254,6 +254,9 @@ export const RegisterScreen = ({ navigation }: any) => {
   );
 };
 
+const SANS_FONT = Platform.OS === 'android' ? 'sans-serif' : undefined;
+const SANS_MEDIUM = Platform.OS === 'android' ? 'sans-serif-medium' : undefined;
+
 const s = StyleSheet.create({
   flex: { flex: 1 },
   screen: { flex: 1, backgroundColor: '#F5F0FD' },
@@ -279,6 +282,7 @@ const s = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.6,
     color: '#30243E',
+    fontFamily: SANS_MEDIUM,
   },
   subtitle: {
     fontSize: 13,
@@ -286,6 +290,7 @@ const s = StyleSheet.create({
     color: '#8B7C9C',
     marginTop: 6,
     textAlign: 'center',
+    fontFamily: SANS_FONT,
   },
   form: {
     width: '100%',
@@ -316,6 +321,7 @@ const s = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: '#857293',
+    fontFamily: SANS_MEDIUM,
   },
   fieldInput: {
     flex: 1,
@@ -324,6 +330,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 26,
     paddingBottom: 8,
+    fontFamily: SANS_FONT,
   },
   eyeToggleBox: {
     position: 'absolute',
@@ -340,6 +347,7 @@ const s = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     color: '#9C4E50',
+    fontFamily: SANS_FONT,
   },
   submitBtn: {
     backgroundColor: '#7655B8',
@@ -362,6 +370,7 @@ const s = StyleSheet.create({
   footerText: {
     fontSize: 13,
     color: '#93849F',
+    fontFamily: SANS_FONT,
   },
   loginBtn: {
     minHeight: 44,
@@ -371,5 +380,6 @@ const s = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: '#7753B4',
+    fontFamily: SANS_MEDIUM,
   },
 });

@@ -23,6 +23,7 @@ export const LoginScreen = ({navigation}: {navigation: {navigate: (route: string
   const [active, setActive] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [emailFocused, setEmailFocused] = useState(false);
+  const [passwordFocused, setPasswordFocused] = useState(false);
   const mascot = useRef<LoginMascotHandle>(null);
   const emailSeat = useRef<View>(null);
   const submitLock = useRef(false);
@@ -30,7 +31,7 @@ export const LoginScreen = ({navigation}: {navigation: {navigate: (route: string
   useFocusEffect(useCallback(() => {setActive(true); return () => {setActive(false); mascot.current?.reset();};}, []));
   useEffect(() => {
     live.current = true;
-    void probeFastestApiUrl();
+    void probeFastestApiUrl().catch(() => {});
     void AccessibilityInfo.isReduceMotionEnabled().then(value => {if (live.current) setReduceMotion(value);});
     const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
     const app = AppState.addEventListener('change', state => {setForeground(state === 'active'); if (state !== 'active') mascot.current?.reset();});
@@ -86,8 +87,27 @@ export const LoginScreen = ({navigation}: {navigation: {navigate: (route: string
               <TextInput accessibilityLabel="Email Address" placeholder="you@example.com" placeholderTextColor="#A094B3" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} textContentType="username" autoComplete="email" value={email} editable={!busy} onFocus={() => setEmailFocused(true)} onBlur={() => setEmailFocused(false)} onChangeText={value => {clearError(); setEmail(value);}} style={s.emailInput} />
             </View>
           </View>
-          <View style={s.password}>
-            <Input label="Password" accessibilityLabel="Password" placeholder="Enter your password" textContentType="password" autoComplete="password" autoCapitalize="none" autoCorrect={false} isPassword secureTextEntry={!showPassword} value={password} editable={!busy} onChangeText={value => {clearError(); setPassword(value);}} rightIcon={<AnimatedEyeToggle showPassword={showPassword} onPress={() => setShowPassword(value => !value)} color="#7660BE" />} />
+          <View style={[s.fieldBox, passwordFocused && s.fieldFocused]}>
+            <Text style={s.fieldLabel}>Password</Text>
+            <TextInput
+              accessibilityLabel="Password"
+              placeholder="Enter your password"
+              placeholderTextColor="#A094B3"
+              textContentType="password"
+              autoComplete="password"
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry={!showPassword}
+              value={password}
+              editable={!busy}
+              onFocus={() => setPasswordFocused(true)}
+              onBlur={() => setPasswordFocused(false)}
+              onChangeText={value => {clearError(); setPassword(value);}}
+              style={s.passwordInput}
+            />
+            <View style={s.eyeToggleBox}>
+              <AnimatedEyeToggle showPassword={showPassword} onPress={() => setShowPassword(value => !value)} color="#7660BE" />
+            </View>
           </View>
           <TouchableOpacity accessibilityRole="button" disabled={busy} style={s.forgot} onPress={() => navigation.navigate('ForgotPassword')}><Text style={s.link}>Forgot password?</Text></TouchableOpacity>
           {!!errorMessage && <View accessibilityLiveRegion="polite" style={s.error}><Text style={s.errorText}>{errorMessage}</Text></View>}
@@ -98,15 +118,24 @@ export const LoginScreen = ({navigation}: {navigation: {navigate: (route: string
     </KeyboardAvoidingView>
   </SafeAreaView>;
 };
+
+const SANS_FONT = Platform.OS === 'android' ? 'sans-serif' : undefined;
+const SANS_MEDIUM = Platform.OS === 'android' ? 'sans-serif-medium' : undefined;
+
 const s = StyleSheet.create({
   flex: {flex: 1}, screen: {flex: 1, backgroundColor: '#F5F0FD'}, content: {flexGrow: 1, justifyContent: 'center', paddingHorizontal: 26, paddingTop: 20, paddingBottom: 28},
-  brand: {alignItems: 'center'}, logo: {width: 175, height: 51, marginBottom: 20}, heading: {fontSize: 28, lineHeight: 35, fontWeight: '700', letterSpacing: -.6, color: '#30243E'}, subtitle: {fontSize: 13, lineHeight: 21, color: '#8B7C9C', marginTop: 6},
+  brand: {alignItems: 'center'}, logo: {width: 175, height: 51, marginBottom: 20}, heading: {fontSize: 28, lineHeight: 35, fontWeight: '700', letterSpacing: -.6, color: '#30243E', fontFamily: SANS_MEDIUM}, subtitle: {fontSize: 13, lineHeight: 21, color: '#8B7C9C', marginTop: 6, fontFamily: SANS_FONT},
   form: {width: '100%', maxWidth: 400, alignSelf: 'center', overflow: 'visible'}, toySpace: {height: 176}, spark: {position: 'absolute', color: '#B9A4DB', fontSize: 23},
-  emailAnchor: {zIndex: 10, overflow: 'visible', marginBottom: 18}, mascotAnchor: {position: 'absolute', top: -146, left: '50%', marginLeft: -75, width: 150, height: 180, zIndex: 20, overflow: 'visible'},
-  emailField: {height: 78, borderRadius: 18, borderWidth: 1, borderColor: '#D9CFE8', backgroundColor: '#FFFFFF', shadowColor: '#6D4699', shadowOpacity: .05, shadowOffset: {width: 0, height: 4}, shadowRadius: 12}, emailFocused: {borderColor: '#9C7ACB'},
-  emailLabel: {position: 'absolute', top: 10, left: 16, fontSize: 11, fontWeight: '600', color: '#857293'}, emailInput: {flex: 1, fontSize: 15, color: '#3E304C', paddingHorizontal: 16, paddingTop: 28, paddingBottom: 9},
-  password: {zIndex: 1}, forgot: {alignSelf: 'flex-end', minHeight: 40, justifyContent: 'center', marginTop: -10, marginBottom: 8}, link: {fontSize: 13, fontWeight: '600', color: '#7753B4'},
-  error: {backgroundColor: '#FFF0ED', padding: 12, borderRadius: 12, marginBottom: 12}, errorText: {fontSize: 13, lineHeight: 19, color: '#9C4E50'},
+  emailAnchor: {zIndex: 10, overflow: 'visible', marginBottom: 14}, mascotAnchor: {position: 'absolute', top: -146, left: '50%', marginLeft: -75, width: 150, height: 180, zIndex: 20, overflow: 'visible'},
+  emailField: {height: 74, borderRadius: 18, borderWidth: 1, borderColor: '#D9CFE8', backgroundColor: '#FFFFFF', shadowColor: '#6D4699', shadowOpacity: .05, shadowOffset: {width: 0, height: 4}, shadowRadius: 12, justifyContent: 'center', position: 'relative'}, emailFocused: {borderColor: '#9C7ACB'},
+  emailLabel: {position: 'absolute', top: 10, left: 16, fontSize: 11, fontWeight: '600', color: '#857293', fontFamily: SANS_MEDIUM}, emailInput: {flex: 1, fontSize: 15, color: '#3E304C', paddingHorizontal: 16, paddingTop: 26, paddingBottom: 8, fontFamily: SANS_FONT},
+  fieldBox: {height: 74, borderRadius: 18, borderWidth: 1, borderColor: '#D9CFE8', backgroundColor: '#FFFFFF', shadowColor: '#6D4699', shadowOpacity: .05, shadowOffset: {width: 0, height: 4}, shadowRadius: 12, position: 'relative', justifyContent: 'center', marginBottom: 14},
+  fieldFocused: {borderColor: '#9C7ACB'},
+  fieldLabel: {position: 'absolute', top: 10, left: 16, fontSize: 11, fontWeight: '600', color: '#857293', fontFamily: SANS_MEDIUM},
+  passwordInput: {flex: 1, fontSize: 15, color: '#3E304C', paddingLeft: 16, paddingRight: 48, paddingTop: 26, paddingBottom: 8, fontFamily: SANS_FONT},
+  eyeToggleBox: {position: 'absolute', right: 14, top: 24},
+  forgot: {alignSelf: 'flex-end', minHeight: 36, justifyContent: 'center', marginTop: -6, marginBottom: 12}, link: {fontSize: 13, fontWeight: '600', color: '#7753B4', fontFamily: SANS_MEDIUM},
+  error: {backgroundColor: '#FFF0ED', padding: 12, borderRadius: 12, marginBottom: 12}, errorText: {fontSize: 13, lineHeight: 19, color: '#9C4E50', fontFamily: SANS_FONT},
   submit: {backgroundColor: '#7655B8', borderRadius: 18, height: 54, shadowColor: '#8A65B8', shadowOpacity: .18, shadowOffset: {width: 0, height: 5}, shadowRadius: 12},
-  footer: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', marginTop: 15, gap: 6}, footerText: {fontSize: 13, color: '#93849F'}, register: {minHeight: 44, justifyContent: 'center'},
+  footer: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', marginTop: 15, gap: 6}, footerText: {fontSize: 13, color: '#93849F', fontFamily: SANS_FONT}, register: {minHeight: 44, justifyContent: 'center'},
 });

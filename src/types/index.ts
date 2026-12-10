@@ -285,3 +285,69 @@ export interface DashboardData {
     completedLessons?: number;
   };
 }
+
+export interface SubscriptionPlan {
+  id: string;
+  name: string;
+  planType?: string;
+  durationUnit: 'days' | 'months';
+  durationValue: number;
+  amountInInr: number;
+  currency?: string;
+  displayPrice: string;
+  displayDuration: string;
+  badge?: string | null;
+  isPopular?: boolean;
+  tagline?: string;
+  features?: string[];
+}
+
+export interface SubscriptionStatus {
+  active: boolean;
+  hasActivePlan: boolean;
+  status: 'none' | 'active' | 'expired';
+  code: 'SUBSCRIPTION_ACTIVE' | 'SUBSCRIPTION_REQUIRED' | 'SUBSCRIPTION_EXPIRED' | string;
+  message: string;
+  plan: { id: string | null; name: string } | null;
+  startDate: string | null;
+  expiresAt: string | null;
+  subscription?: any;
+  userId?: string;
+}
+
+export interface RazorpayOrderData {
+  keyId: string;
+  orderId: string;
+  amount: number;
+  currency: string;
+  planId: string;
+  planName: string;
+  order: {
+    id: string;
+    amount: number;
+    currency: string;
+    receipt: string;
+  };
+  plan: {
+    id: string;
+    name: string;
+    displayPrice: string;
+    displayDuration: string;
+    durationUnit: 'days' | 'months';
+    durationValue: number;
+  };
+}
+
+export interface RazorpaySuccessPayload {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+}
+
+export interface RazorpayVerificationData {
+  payment: any;
+  subscription: any;
+  duplicate?: boolean;
+  requiresLogin?: boolean;
+  claimToken?: string;
+}

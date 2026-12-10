@@ -33,6 +33,7 @@ import { SHADOWS } from '../../constants/theme';
 import { Button } from '../../components/Button';
 import {CertificateMark} from '../../components/CertificateMark';
 import { Icon } from '../../components/Icon';
+import { resolveCanonicalLearningStreak } from '../../utils/courseNormalization';
 import { CertificateModal } from '../../components/CertificateModal';
 import { storage } from '../../services/storage';
 import { CONFIG } from '../../constants/config';
@@ -86,7 +87,8 @@ const getRingBorderColors = (pct: number) => {
 
 export const ProfileScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
-  const { user, logout, refreshProfile } = useAuth();
+  const { user, isRestoringSession, logout, refreshProfile, subscriptionStatus } = useAuth();
+  const currentUid = user?._id || user?.id || null;
   const scrollViewRef = useRef<ScrollView>(null);
 
   // Animated values
@@ -197,8 +199,8 @@ export const ProfileScreen = ({ navigation }: any) => {
 
   // Additional Module Modals
   const [personalInfoModalVisible, setPersonalInfoModalVisible] = useState<boolean>(false);
-  const [nameInput, setNameInput] = useState<string>(user?.fullName || user?.name || 'Prakash');
-  const [emailInput, setEmailInput] = useState<string>(user?.email || 'p8012969119@gmail.com');
+  const [nameInput, setNameInput] = useState<string>(user?.fullName || user?.name || '');
+  const [emailInput, setEmailInput] = useState<string>(user?.email || '');
   const [savingProfile, setSavingProfile] = useState<boolean>(false);
 
   const [securityModalVisible, setSecurityModalVisible] = useState<boolean>(false);
@@ -303,10 +305,42 @@ export const ProfileScreen = ({ navigation }: any) => {
   };
 
   const profileRequest = useRef<AbortController | null>(null);
+  const activeProfileUidRef = useRef<string | null>(currentUid);
   const [progressError, setProgressError] = useState(false);
 
+  useEffect(() => {
+    setNameInput(user?.fullName || user?.name || '');
+    setEmailInput(user?.email || '');
+  }, [user?.fullName, user?.name, user?.email]);
+
+  useEffect(() => {
+    if (activeProfileUidRef.current !== currentUid) {
+      activeProfileUidRef.current = currentUid;
+      profileRequest.current?.abort();
+      profileRequest.current = null;
+      setDashboardData(null);
+      setSkillsProgress(null);
+      setCertificates([]);
+      setBookmarks([]);
+      setFullstackProgress(null);
+      setSelectedCert(null);
+      setProgressError(false);
+    }
+  }, [currentUid]);
+
   const fetchProfileData = useCallback(async (period: 'This Month' | 'This Week' | 'All Time' = timeFilter) => {
+    if (!currentUid || isRestoringSession) {
+      setDashboardData(null);
+      setSkillsProgress(null);
+      setCertificates([]);
+      setBookmarks([]);
+      setFullstackProgress(null);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     if (profileRequest.current) return;
+    const expectedUid = currentUid;
     const controller = new AbortController();
     profileRequest.current = controller;
     setLoading(true);
@@ -319,7 +353,7 @@ export const ProfileScreen = ({ navigation }: any) => {
         fullstackApi.getUserSkillsProgress(),
         fullstackApi.getFullStackProgress(),
       ]);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || activeProfileUidRef.current !== expectedUid) return;
       if (dashRes.status === 'fulfilled') {
         setDashboardData(dashRes.value.data);
       } else {
@@ -337,16 +371,25 @@ export const ProfileScreen = ({ navigation }: any) => {
         profileRequest.current = null;
       }
     }
-  }, [timeFilter]);
+  }, [timeFilter, currentUid, isRestoringSession]);
 
   useFocusEffect(
     useCallback(() => {
+      if (!currentUid || isRestoringSession) {
+        setDashboardData(null);
+        setFullstackProgress(null);
+        setCertificates([]);
+        return () => {
+          profileRequest.current?.abort();
+          profileRequest.current = null;
+        };
+      }
       void fetchProfileData();
       return () => {
         profileRequest.current?.abort();
         profileRequest.current = null;
       };
-    }, [fetchProfileData])
+    }, [currentUid, isRestoringSession, fetchProfileData])
   );
 
   useEffect(() => {
@@ -407,7 +450,11 @@ export const ProfileScreen = ({ navigation }: any) => {
 
   const totalCompletedLessons = Math.max(dashboardData?.completedLessonsCount || 0, skillsTotalLessons);
 
-  // Strict Course Streak: 1 completed course = 1 streak point (never per-lesson!)
+  const learningStreakCount = useMemo(
+    () => resolveCanonicalLearningStreak(dashboardData, user),
+    [dashboardData, user]
+  );
+
   const courseStreakCount = useMemo(() => {
     let count = 0;
     if (fullstackProgress?.modules && fullstackProgress.modules.length > 0) {
@@ -430,7 +477,6 @@ export const ProfileScreen = ({ navigation }: any) => {
     if (typeof user?.courseStreak === 'number' && user.courseStreak > 0) {
       count = Math.max(count, user.courseStreak);
     }
-    // Strict course streak: 0 if no course completed
     return count;
   }, [fullstackProgress, skillsProgress, certificates, dashboardData, user?.courseStreak]);
 
@@ -444,10 +490,10 @@ export const ProfileScreen = ({ navigation }: any) => {
 
   const displayMinutes = timeframeData?.learningMinutes ?? (
     timeFilter === 'This Month'
-      ? (dashboardData?.learningMinutes ?? Math.max(60, totalCompletedLessons * 15))
+      ? (dashboardData?.learningMinutes ?? totalCompletedLessons * 15)
       : timeFilter === 'This Week'
-      ? Math.round((dashboardData?.learningMinutes ?? Math.max(60, totalCompletedLessons * 15)) / 2)
-      : (dashboardData?.learningMinutes ?? Math.max(60, totalCompletedLessons * 15))
+      ? Math.round((dashboardData?.learningMinutes ?? totalCompletedLessons * 15) / 2)
+      : (dashboardData?.learningMinutes ?? totalCompletedLessons * 15)
   );
 
   const displayXp = timeframeData?.xp ?? (
@@ -460,10 +506,10 @@ export const ProfileScreen = ({ navigation }: any) => {
 
   const displayModules = timeframeData?.completedModulesCount ?? (
     timeFilter === 'This Month'
-      ? (fullstackProgress?.completedModules ?? dashboardData?.completedModulesCount ?? Math.max(1, Math.floor(totalCompletedLessons / 25)))
+      ? (fullstackProgress?.completedModules ?? dashboardData?.completedModulesCount ?? 0)
       : timeFilter === 'This Week'
-      ? Math.max(0, Math.round((fullstackProgress?.completedModules ?? dashboardData?.completedModulesCount ?? Math.max(1, Math.floor(totalCompletedLessons / 25))) / 2))
-      : (fullstackProgress?.completedModules ?? dashboardData?.completedModulesCount ?? Math.max(1, Math.floor(totalCompletedLessons / 25)))
+      ? Math.max(0, Math.round((fullstackProgress?.completedModules ?? dashboardData?.completedModulesCount ?? 0) / 2))
+      : (fullstackProgress?.completedModules ?? dashboardData?.completedModulesCount ?? 0)
   );
 
   return (
@@ -564,7 +610,7 @@ export const ProfileScreen = ({ navigation }: any) => {
 
                 <View style={styles.pillBadge}>
                   <Icon name="flame" size={11} color="#F97316" />
-                  <Text style={styles.pillLabelText}>{courseStreakCount} Course Streak</Text>
+                  <Text style={styles.pillLabelText}>{learningStreakCount} {learningStreakCount === 1 ? 'Day' : 'Days'} Streak</Text>
                 </View>
               </View>
             </View>
@@ -579,10 +625,10 @@ export const ProfileScreen = ({ navigation }: any) => {
               <Icon name="flame" size={15} color="#F97316" />
             </View>
             <Text style={styles.statNumberText}>
-              {courseStreakCount}
+              {learningStreakCount}
             </Text>
-            <Text style={styles.statLabelText}>Course Streak</Text>
-            <Text style={styles.statSubText}>Courses Done</Text>
+            <Text style={styles.statLabelText}>Learning Streak</Text>
+            <Text style={styles.statSubText}>Daily Streak</Text>
           </View>
 
           <View style={styles.verticalSeparator} />
@@ -670,6 +716,26 @@ export const ProfileScreen = ({ navigation }: any) => {
                   <Text style={styles.metricSubLabel}>Modules completed</Text>
                 </View>
               </View>
+            </View>
+          </View>
+        </View>
+
+        {/* ================= SUBSCRIPTION STATUS CARD ================= */}
+        <View style={styles.accountSection}>
+          <Text style={styles.accountSectionHeading}>Subscription Plan</Text>
+          <View style={[styles.menuGroupCard, { paddingHorizontal: 16, paddingVertical: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <Text style={styles.menuRowTitle}>
+                {subscriptionStatus?.plan?.name || 'CrackWithAI Pro'}
+              </Text>
+              <Text style={styles.menuRowSubtitle}>
+                {subscriptionStatus?.expiresAt
+                  ? `Active until ${new Date(subscriptionStatus.expiresAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                  : 'Full access unlocked'}
+              </Text>
+            </View>
+            <View style={{ backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 }}>
+              <Text style={{ color: '#059669', fontSize: 11, fontWeight: '800' }}>ACTIVE</Text>
             </View>
           </View>
         </View>

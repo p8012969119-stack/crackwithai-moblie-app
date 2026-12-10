@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -15,12 +15,12 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../store/AuthContext';
 import { storage } from '../../services/storage';
 import { fullstackApi } from '../../api/fullstackApi';
-import { certificateApi } from '../../api/certificateApi';
 import { Certificate } from '../../types';
 import { Icon } from '../../components/Icon';
 import { CertificateModal } from '../../components/CertificateModal';
 import { VectorCheckmark, CompletedBadge } from '../../components/VectorCheckmark';
 import { AI_AUTOMATION_MODULES, AI_AUTOMATION_STAGES } from './aiAutomationCourseData';
+import { fetchCanonicalCertificate, mapServerCourseProgressToStageIds } from '../../utils/aiCourseSync';
 
 const FONT_FAMILY = Platform.OS === 'android' ? 'sans-serif' : 'System';
 const FONT_FAMILY_MEDIUM = Platform.OS === 'android' ? 'sans-serif-medium' : 'System';
@@ -39,40 +39,107 @@ export const AIAutomationScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const { user } = useAuth();
 
-  const [completedStageIds, setCompletedStageIds] = useState<number[]>([1]);
+  const currentUserId = user?._id || user?.id || null;
+  const [completedStageIds, setCompletedStageIds] = useState<number[]>([]);
   const [activeStageId, setActiveStageId] = useState<number>(1);
+  const [progressVerified, setProgressVerified] = useState<boolean>(false);
+  const [progressError, setProgressError] = useState<string | null>(null);
   const [selectedModuleId, setSelectedModuleId] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [certificateModalVisible, setCertificateModalVisible] = useState<boolean>(false);
   const [earnedCertificate, setEarnedCertificate] = useState<Certificate | null>(null);
+  const [certificateLoading, setCertificateLoading] = useState<boolean>(false);
+  const [certificateError, setCertificateError] = useState<string | null>(null);
 
-  const storageKey = `@crackwithai_automation_progress_${user?._id || 'guest'}`;
+  const activeUidRef = useRef<string | null>(currentUserId);
+  const requestGenerationRef = useRef(0);
+  activeUidRef.current = currentUserId;
+
+  const storageKey = currentUserId ? `@crackwithai_automation_progress_${currentUserId}` : null;
+
+  useEffect(() => {
+    requestGenerationRef.current += 1;
+    setCompletedStageIds([]);
+    setActiveStageId(1);
+    setProgressVerified(false);
+    setProgressError(null);
+    setEarnedCertificate(null);
+    setCertificateError(null);
+    setCertificateLoading(false);
+    setCertificateModalVisible(false);
+  }, [currentUserId]);
 
   const loadProgress = useCallback(async () => {
+    const requestUserId = currentUserId;
+    const requestGen = ++requestGenerationRef.current;
+    const isStale = () => activeUidRef.current !== requestUserId || requestGenerationRef.current !== requestGen;
+
+    if (!requestUserId || !storageKey) {
+      setCompletedStageIds([]);
+      setActiveStageId(1);
+      setProgressVerified(false);
+      setProgressError(null);
+      setRefreshing(false);
+      return;
+    }
+
     try {
-      const stored = await storage.getItem(storageKey);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed.completedStageIds) && parsed.completedStageIds.length > 0) {
-          setCompletedStageIds(parsed.completedStageIds);
-          if (parsed.activeStageId) {
-            setActiveStageId(parsed.activeStageId);
-          }
-        }
+      const [backendProgress, backendCourse] = await Promise.all([
+        fullstackApi.getProgress('ai-automation'),
+        fullstackApi.getCourse('ai-automation').catch(() => null),
+      ]);
+
+      if (isStale()) return;
+
+      const mapped = mapServerCourseProgressToStageIds(
+        backendCourse,
+        backendProgress,
+        AI_AUTOMATION_STAGES.length
+      );
+      if (!mapped.verified) {
+        setCompletedStageIds([]);
+        setActiveStageId(1);
+        setProgressVerified(false);
+        setProgressError(mapped.error || 'Unable to verify course progress. Tap Retry.');
+        return;
       }
 
-      try {
-        const backendProgress = await fullstackApi.getProgress('ai-automation');
-        if (backendProgress?.completedLessonIds?.length) {
-          const count = Math.min(49, Math.max(1, backendProgress.completedLessonIds.length));
-          const stageList = Array.from({ length: count }, (_, i) => i + 1);
-          setCompletedStageIds((prev) => Array.from(new Set([...prev, ...stageList])));
-        }
-      } catch {}
-    } catch {} finally {
-      setRefreshing(false);
+      const deduped = Array.from(new Set(mapped.stageIds));
+      const nextUncompleted = AI_AUTOMATION_STAGES.find((s) => !deduped.includes(s.id));
+      const nextActiveStageId = nextUncompleted
+        ? nextUncompleted.id
+        : deduped.length >= AI_AUTOMATION_STAGES.length
+          ? AI_AUTOMATION_STAGES.length
+          : 1;
+
+      await storage.setItem(
+        storageKey,
+        JSON.stringify({
+          completedStageIds: deduped,
+          activeStageId: nextActiveStageId,
+          updatedAt: new Date().toISOString(),
+        })
+      );
+
+      if (isStale()) return;
+
+      setCompletedStageIds(deduped);
+      setActiveStageId(nextActiveStageId);
+      setProgressVerified(true);
+      setProgressError(null);
+    } catch {
+      if (!isStale()) {
+        setCompletedStageIds([]);
+        setActiveStageId(1);
+        setProgressVerified(false);
+        setProgressError('Could not reach the server to verify course progress. Tap Retry.');
+      }
+    } finally {
+      if (!isStale()) {
+        setRefreshing(false);
+      }
     }
-  }, [storageKey]);
+  }, [currentUserId, storageKey]);
 
   useEffect(() => {
     loadProgress();
@@ -93,42 +160,38 @@ export const AIAutomationScreen: React.FC = () => {
   };
 
   const handleViewCertificate = async () => {
+    if (certificateLoading) return;
     if (earnedCertificate) {
+      setCertificateError(null);
       setCertificateModalVisible(true);
       return;
     }
-    try {
-      const myCerts = await certificateApi.getMyCertificates();
-      const automationCert = myCerts?.data?.find(
-        (c: any) =>
-          c.courseName?.toLowerCase().includes('automation') ||
-          c.course?.title?.toLowerCase().includes('automation')
-      );
-      if (automationCert) {
-        setEarnedCertificate(automationCert);
-        setCertificateModalVisible(true);
-        return;
-      }
-    } catch {}
 
-    const certNumber = `CWA-AUTO-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-    const certData: Certificate = {
-      _id: `cert-auto-${Date.now()}`,
-      user: user?._id || 'guest',
-      course: 'ai-automation',
-      certificateId: certNumber,
-      certificateNumber: certNumber,
-      verificationCode: certNumber,
-      recipientName: user?.fullName || user?.name || 'AI Automation Specialist',
-      userName: user?.fullName || user?.name || 'AI Automation Specialist',
-      courseName: 'AI Automation Mastery',
-      issueDate: new Date().toISOString(),
-      issuedAt: new Date().toISOString(),
-      percentage: 100,
-      status: 'active',
-    };
-    setEarnedCertificate(certData);
-    setCertificateModalVisible(true);
+    const requestUserId = currentUserId;
+    const requestGen = requestGenerationRef.current;
+    const isStale = () => activeUidRef.current !== requestUserId || requestGenerationRef.current !== requestGen;
+
+    setCertificateLoading(true);
+    setCertificateError(null);
+    try {
+      const certData = await fetchCanonicalCertificate(
+        'ai-automation',
+        'AI Automation Mastery',
+        user?.fullName || user?.name
+      );
+      if (isStale()) return;
+      setEarnedCertificate(certData);
+      setCertificateModalVisible(true);
+    } catch (err: any) {
+      if (isStale()) return;
+      setCertificateError(
+        err?.message || 'Unable to verify your certificate from the server. Tap Retry.'
+      );
+    } finally {
+      if (!isStale()) {
+        setCertificateLoading(false);
+      }
+    }
   };
 
   const selectedModule = AI_AUTOMATION_MODULES.find((m) => m.id === selectedModuleId);
@@ -169,6 +232,15 @@ export const AIAutomationScreen: React.FC = () => {
           />
         }
       >
+        {progressError && (
+          <View style={styles.syncErrorBanner}>
+            <Text style={styles.syncErrorText}>{progressError}</Text>
+            <TouchableOpacity onPress={() => void loadProgress()}>
+              <Text style={styles.syncRetryText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* VIEW 1: MODULE CARDS */}
         {selectedModuleId === null ? (
           <View style={styles.viewBlock}>
@@ -178,8 +250,10 @@ export const AIAutomationScreen: React.FC = () => {
             {/* COMPACT CLEAN MODULE CARDS */}
             <View style={styles.modulesStack}>
               {AI_AUTOMATION_MODULES.map((mod) => {
-                const modCompleted = completedStageIds.filter((id) => mod.stageIds.includes(id)).length;
-                const isModDone = modCompleted >= mod.stageIds.length;
+                const modCompleted = progressVerified
+                  ? completedStageIds.filter((id) => mod.stageIds.includes(id)).length
+                  : 0;
+                const isModDone = progressVerified && modCompleted >= mod.stageIds.length;
 
                 return (
                   <TouchableOpacity
@@ -206,7 +280,9 @@ export const AIAutomationScreen: React.FC = () => {
                         <Text style={styles.courseSubtext}>{mod.shortDesc}</Text>
                         <View style={styles.progressRow}>
                           <Text style={styles.modProgressText}>
-                            {modCompleted} of {mod.stageIds.length} lessons completed
+                            {progressVerified
+                              ? `${modCompleted} of ${mod.stageIds.length} lessons completed`
+                              : `0–${mod.stageIds.length} lessons · Status unverified`}
                           </Text>
                           {isModDone && (
                             <VectorCheckmark size={13} color="#059669" strokeWidth={2.4} />
@@ -235,15 +311,28 @@ export const AIAutomationScreen: React.FC = () => {
                 );
               })}
 
-              {isAllCompleted && (
-                <TouchableOpacity
-                  style={styles.certBtn}
-                  activeOpacity={0.85}
-                  onPress={handleViewCertificate}
-                >
-                  <Icon name="award" size={18} color="#FFFFFF" />
-                  <Text style={styles.certBtnText}>View Official Certificate 🎉</Text>
-                </TouchableOpacity>
+              {progressVerified && isAllCompleted && (
+                <>
+                  <TouchableOpacity
+                    style={[styles.certBtn, certificateLoading && { opacity: 0.7 }]}
+                    activeOpacity={0.85}
+                    disabled={certificateLoading}
+                    onPress={handleViewCertificate}
+                  >
+                    <Icon name="award" size={18} color="#FFFFFF" />
+                    <Text style={styles.certBtnText}>
+                      {certificateLoading ? 'Verifying Certificate...' : 'View Official Certificate 🎉'}
+                    </Text>
+                  </TouchableOpacity>
+                  {certificateError && (
+                    <View style={styles.syncErrorBanner}>
+                      <Text style={styles.syncErrorText}>{certificateError}</Text>
+                      <TouchableOpacity onPress={handleViewCertificate}>
+                        <Text style={styles.syncRetryText}>Retry</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </>
               )}
             </View>
           </View>
@@ -261,8 +350,8 @@ export const AIAutomationScreen: React.FC = () => {
 
             <View style={styles.lessonsStack}>
               {moduleLessons.map((stg) => {
-                const isCompleted = completedStageIds.includes(stg.id);
-                const isActive = activeStageId === stg.id;
+                const isCompleted = progressVerified && completedStageIds.includes(stg.id);
+                const isActive = progressVerified && activeStageId === stg.id;
                 const stageNumFormatted = stg.id < 10 ? `0${stg.id}` : `${stg.id}`;
 
                 return (
@@ -310,7 +399,7 @@ export const AIAutomationScreen: React.FC = () => {
                                 (isCompleted || (isActive && !isCompleted)) && { color: '#FFFFFF' }
                               ]}
                             >
-                              {isActive ? 'In Progress ⚡' : 'Read & Practice ▶'}
+                              {!progressVerified ? 'Status Unverified' : isActive ? 'In Progress ⚡' : 'Read & Practice ▶'}
                             </Text>
                           )}
                         </View>
@@ -567,6 +656,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12
+  },
+  syncErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: '#FEE2E2',
+    borderColor: '#FCA5A5',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 14,
+  },
+  syncErrorText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#991B1B',
+  },
+  syncRetryText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#991B1B',
+    textDecorationLine: 'underline',
   },
   statusPillText: {
     fontSize: 12,

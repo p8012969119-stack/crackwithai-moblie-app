@@ -16,9 +16,10 @@ import {
 import { WebView } from 'react-native-webview';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { fullstackApi, getLocalCompletedLessons } from '../../api/fullstackApi';
-import { HtmlLesson } from '../../types/fullstack';
-import { getFallbackLessonById, getCourseForTech, FULLSTACK_TRACKS } from '../../data/fullstackHtmlData';
+import { fullstackApi, getLocalCompletedLessons, getPendingCompletions } from '../../api/fullstackApi';
+import { HtmlCourse, HtmlLesson } from '../../types/fullstack';
+import { getFallbackLessonById, FULLSTACK_TRACKS } from '../../data/fullstackHtmlData';
+import { getFastCourse, getCachedCourse, normalizeCourse, cacheCourseData } from '../../utils/courseNormalization';
 import {
   validateHtml,
   validateCode,
@@ -254,13 +255,15 @@ export const HtmlLessonScreen: React.FC = () => {
   const activeTech = (selectedTech || 'html').toLowerCase();
   const theme = useMemo(() => getTechTheme(activeTech), [activeTech]);
 
-  const targetId = lessonId || lessonSlug || 'introduction-to-html';
-  const initialFallback = getFallbackLessonById(targetId) || null;
+  const targetId = lessonId || lessonSlug || '';
 
   const [currentId, setCurrentId] = useState<string>(targetId);
-  const [lesson, setLesson] = useState<HtmlLesson | null>(initialFallback);
-  const [loading, setLoading] = useState<boolean>(!initialFallback);
+  const [activeCourse, setActiveCourse] = useState<HtmlCourse | null>(null);
+  const [lesson, setLesson] = useState<HtmlLesson | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isCompleted, setIsCompleted] = useState<boolean>(false);
+  const [isPendingSync, setIsPendingSync] = useState<boolean>(false);
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
 
   // Practice States
@@ -296,65 +299,101 @@ export const HtmlLessonScreen: React.FC = () => {
     fetchStreakCount();
   }, [fetchStreakCount]);
 
+  useEffect(() => {
+    let mounted = true;
+    setActiveCourse(null);
+    const fetchCourse = activeTech === 'html' ? fullstackApi.getHtmlCourse() : fullstackApi.getCourse(activeTech);
+    fetchCourse
+      .then((courseData) => {
+        if (mounted && courseData && courseData.modules && courseData.modules.length > 0) {
+          const normalized = normalizeCourse(courseData);
+          setActiveCourse(normalized);
+          cacheCourseData(activeTech, normalized);
+          const first = normalized.modules.flatMap((m) => m.lessons || [])[0];
+          if (!currentId && first) {
+            const firstTarget = first._id || first.id || first.slug || '';
+            if (firstTarget) {
+              setCurrentId(firstTarget);
+            }
+          }
+        }
+      })
+      .catch(async () => {
+        if (!mounted) return;
+        const cached = await getCachedCourse(activeTech);
+        if (mounted) {
+          setActiveCourse(cached || getFastCourse(activeTech));
+        }
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [activeTech]);
+
   const scrollViewRef = useRef<ScrollView>(null);
 
   const loadLesson = useCallback(async (id: string) => {
-    const fallback = getFallbackLessonById(id);
-    if (fallback) {
-      setLesson(fallback);
-      setUserCode('');
+    const requestedId = id || (activeTech === 'html' ? 'introduction-to-html' : '');
+    if (!requestedId) {
       setLoading(false);
-    } else {
-      setLoading(true);
+      setLoadError('Lesson identifier is missing.');
+      return;
     }
 
-    try {
-      // Check local completed lessons immediately (0ms instant response)
-      const localCompleted = await getLocalCompletedLessons(activeTech);
-      if (fallback) {
-        const localDone = Boolean(
-          (fallback._id && localCompleted.includes(fallback._id)) ||
-          (fallback.id && localCompleted.includes(fallback.id)) ||
-          (fallback.slug && localCompleted.includes(fallback.slug)) ||
-          (fallback.order && localCompleted.includes(`${activeTech}-${fallback.order}`)) ||
-          localCompleted.includes(id)
-        );
-        if (localDone) setIsCompleted(true);
-      }
+    setLoading(true);
+    setLoadError(null);
+    setIsCompleted(false);
+    setIsPendingSync(false);
 
-      const [lessonData, progressData] = await Promise.all([
-        fullstackApi.getLesson(id, activeTech).catch(() => null),
-        fullstackApi.getProgress(activeTech).catch(() => ({ completedLessonIds: localCompleted }))
+    try {
+      const [lessonResult, progressResult, pendingList, confirmedLocal, cachedCourse] = await Promise.all([
+        fullstackApi.getLesson(requestedId, activeTech).catch((err) => {
+          console.warn('[HtmlLessonScreen] Failed to fetch lesson from server:', err?.message || err);
+          return null;
+        }),
+        fullstackApi.getProgress(activeTech).catch(() => null),
+        getPendingCompletions(activeTech).catch(() => []),
+        getLocalCompletedLessons(activeTech).catch(() => []),
+        getCachedCourse(activeTech).catch(() => null),
       ]);
 
-      const resolved = lessonData || fallback;
-      if (resolved) {
-        setLesson(resolved);
-        const resolvedId = resolved._id || resolved.id || resolved.slug || id;
-        const completedIds: string[] = Array.from(new Set([
-          ...(progressData?.completedLessonIds || []),
-          ...localCompleted
-        ]));
-        const isDone = Boolean(
-          completedIds.includes(resolvedId) ||
-          (resolved.slug ? completedIds.includes(resolved.slug) : false) ||
-          (resolved.id ? completedIds.includes(resolved.id) : false) ||
-          (resolved.order ? completedIds.includes(`${activeTech}-${resolved.order}`) : false) ||
-          completedIds.includes(id)
-        );
-        setIsCompleted(isDone);
-        setUserCode('');
+      const cachedCourseLesson = cachedCourse?.modules
+        ?.flatMap((m) => m.lessons || [])
+        .find((l) => l._id === requestedId || l.id === requestedId || l.slug === requestedId) || null;
+      const staticFallback = activeTech === 'html' ? getFallbackLessonById(requestedId) || null : null;
+
+      const resolved = lessonResult || cachedCourseLesson || staticFallback;
+      if (!resolved) {
+        setLesson(null);
+        setLoadError('Unable to load lesson from the server. Please check your connection and retry.');
+        return;
       }
-    } catch (err) {
+
+      setLesson(resolved);
+      setUserCode('');
+
+      const resolvedId = resolved._id || resolved.id || resolved.slug || requestedId;
+      const candidateIds = [resolved._id, resolved.id, resolved.slug, resolvedId, requestedId].filter(Boolean) as string[];
+      const completedIds: string[] = progressResult
+        ? progressResult.completedLessonIds
+        : confirmedLocal;
+      const isDone = Boolean(
+        (lessonResult as any)?.isCompleted ||
+        candidateIds.some((cid) => completedIds.includes(cid))
+      );
+      setIsCompleted(isDone);
+      setIsPendingSync(!isDone && pendingList.some((p) => candidateIds.includes(String(p.lessonId))));
+    } catch (err: any) {
       console.warn('Failed to load lesson from database', err);
+      setLoadError(err?.message || 'Failed to load lesson.');
     } finally {
       setLoading(false);
     }
   }, [activeTech]);
 
   useEffect(() => {
-    if (lessonId || lessonSlug) {
-      const id = lessonId || lessonSlug;
+    const id = lessonId || lessonSlug || currentId;
+    if (id) {
       setCurrentId(id);
       loadLesson(id);
     }
@@ -432,12 +471,13 @@ export const HtmlLessonScreen: React.FC = () => {
         setTaskResult(taskCheck);
       }
 
-      // 3. Complete and save lesson progress immediately (local + backend)
+      // 3. Complete and save lesson progress immediately (server-confirmed first)
       const lessonResolvedId = resolveLessonId(lesson, currentId);
       const additionalIds = [lesson._id, lesson.id, lesson.slug].filter(Boolean) as string[];
       await fullstackApi.completeLesson(lessonResolvedId, activeTech, solvedCode, additionalIds);
 
       setIsCompleted(true);
+      setIsPendingSync(false);
       setShowErrorCard(false);
       setSubmissionFeedback({
         type: 'success',
@@ -446,15 +486,15 @@ export const HtmlLessonScreen: React.FC = () => {
 
       // 4. If course is complete (no next lesson)
       if (!nextLesson) {
-        setStreakCount(prev => Math.max(1, prev + 1));
+        void fetchStreakCount();
         setShowStreakModal(true);
       }
     } catch (err: any) {
-      console.warn('AI Fix error:', err);
-      setIsCompleted(true);
+      console.warn('AI Fix or progress save error:', err);
+      setIsPendingSync(true);
       setSubmissionFeedback({
-        type: 'success',
-        message: '✨ AI Fix applied & progress saved.'
+        type: 'error',
+        message: err?.message || 'AI Fix could not be completed or saved to the server. Your code is preserved for retry.'
       });
     } finally {
       setAiSolving(false);
@@ -519,21 +559,25 @@ export const HtmlLessonScreen: React.FC = () => {
     }
   };
 
-  const handleSubmitSolution = async () => {
-    if (!lesson) return;
+  const handleSubmitSolution = async (alertOnError: boolean = false): Promise<boolean> => {
+    if (!lesson) return false;
     setSubmitting(true);
     setSubmissionFeedback(null);
+
+    const failWith = (message: string): false => {
+      setShowErrorCard(true);
+      setSubmissionFeedback({ type: 'error', message });
+      if (alertOnError) {
+        Alert.alert('Cannot Complete Lesson', message);
+      }
+      setSubmitting(false);
+      return false;
+    };
 
     try {
       const trimmed = (userCode || '').trim();
       if (!trimmed) {
-        setShowErrorCard(true);
-        setSubmissionFeedback({
-          type: 'error',
-          message: 'Please write your code or tap "AI Fix" before submitting.'
-        });
-        setSubmitting(false);
-        return;
+        return failWith('Please write your code or tap "AI Fix" before submitting.');
       }
 
       if (activeTech === 'prompt-engineering' || activeTech === 'prompt') {
@@ -541,13 +585,7 @@ export const HtmlLessonScreen: React.FC = () => {
         setPromptEvalResult(promptEval);
 
         if (!promptEval.allPassed && promptEval.score < 50) {
-          setShowErrorCard(true);
-          setSubmissionFeedback({
-            type: 'error',
-            message: promptEval.feedback
-          });
-          setSubmitting(false);
-          return;
+          return failWith(promptEval.feedback);
         }
 
         const lessonResolvedId = resolveLessonId(lesson, currentId);
@@ -555,6 +593,7 @@ export const HtmlLessonScreen: React.FC = () => {
         await fullstackApi.completeLesson(lessonResolvedId, activeTech, userCode, additionalIds);
 
         setIsCompleted(true);
+        setIsPendingSync(false);
         setShowErrorCard(false);
         setSubmissionFeedback({
           type: 'success',
@@ -563,10 +602,10 @@ export const HtmlLessonScreen: React.FC = () => {
         setSubmitting(false);
 
         if (!nextLesson) {
-          setStreakCount(prev => Math.max(1, prev + 1));
+          void fetchStreakCount();
           setShowStreakModal(true);
         }
-        return;
+        return true;
       }
 
       // 1. Run Structural Syntax Check (language-aware)
@@ -574,13 +613,7 @@ export const HtmlLessonScreen: React.FC = () => {
       setValidationResult(syntaxCheck);
 
       if (!syntaxCheck.isValid && syntaxCheck.errors.length > 0) {
-        setShowErrorCard(true);
-        setSubmissionFeedback({
-          type: 'error',
-          message: `Fix the ${syntaxCheck.errors.length} syntax error(s) before submitting, or tap "AI Fix".`
-        });
-        setSubmitting(false);
-        return;
+        return failWith(`Fix the ${syntaxCheck.errors.length} syntax error(s) before submitting, or tap "AI Fix".`);
       }
 
       // 2. Run Task Requirements Check
@@ -589,22 +622,17 @@ export const HtmlLessonScreen: React.FC = () => {
       setTaskResult(taskCheck);
 
       if (!taskCheck.allPassed) {
-        setShowErrorCard(true);
         const missing = taskCheck.checks.filter(c => !c.passed).length;
-        setSubmissionFeedback({
-          type: 'error',
-          message: `${missing} requirement(s) not met. Tap "AI Fix" to complete automatically.`
-        });
-        setSubmitting(false);
-        return;
+        return failWith(`${missing} requirement(s) not met. Tap "AI Fix" to complete automatically.`);
       }
 
-      // 3. Save Progress to Database via API & Local Storage
+      // 3. Save Progress to Database via API (server-confirmed only)
       const lessonResolvedId = resolveLessonId(lesson, currentId);
       const additionalIds = [lesson._id, lesson.id, lesson.slug].filter(Boolean) as string[];
       await fullstackApi.completeLesson(lessonResolvedId, activeTech, userCode, additionalIds);
 
       setIsCompleted(true);
+      setIsPendingSync(false);
       setShowErrorCard(false);
       setSubmissionFeedback({
         type: 'success',
@@ -612,22 +640,29 @@ export const HtmlLessonScreen: React.FC = () => {
       });
 
       if (!nextLesson) {
-        setStreakCount(prev => Math.max(1, prev + 1));
+        void fetchStreakCount();
         setShowStreakModal(true);
       }
+      return true;
     } catch (err: any) {
+      const msg = err?.message || 'Failed to submit practice. Please check your connection and try again.';
+      const pending = await getPendingCompletions(activeTech).catch(() => []);
+      setIsPendingSync(pending.length > 0);
       setSubmissionFeedback({
         type: 'error',
-        message: err?.message || 'Failed to submit practice. Please try again.'
+        message: msg
       });
+      if (alertOnError) {
+        Alert.alert('Save Failed', msg);
+      }
+      return false;
     } finally {
       setSubmitting(false);
     }
   };
 
   // Sibling Lessons Lookup
-  const activeCourse = useMemo(() => getCourseForTech(activeTech), [activeTech]);
-  const techLessons = useMemo(() => activeCourse.modules.flatMap(m => m.lessons), [activeCourse]);
+  const techLessons = useMemo(() => (activeCourse?.modules || []).flatMap(m => m.lessons || []), [activeCourse]);
 
   const currentIndex = techLessons.findIndex(
     l => l._id === currentId || l.id === currentId || l.slug === currentId || (lesson && (l._id === lesson._id || l.slug === lesson.slug))
@@ -662,16 +697,17 @@ export const HtmlLessonScreen: React.FC = () => {
   };
 
   const handleCompleteAndNext = async (sibling: HtmlLesson) => {
-    const lessonResolvedId = resolveLessonId(lesson, currentId);
-    const additionalIds = [lesson?._id, lesson?.id, lesson?.slug].filter(Boolean) as string[];
-    if (lessonResolvedId) {
-      try {
-        await fullstackApi.completeLesson(lessonResolvedId, activeTech, userCode || '', additionalIds);
-      } catch (err) {
-        console.warn('Auto-save lesson progress error:', err);
-      }
+    // Already completed on server: navigate immediately without re-submitting empty HTML code
+    if (isCompleted) {
+      navigateToSiblingLesson(sibling);
+      return;
     }
-    navigateToSiblingLesson(sibling);
+
+    // Never auto-submit empty/unvalidated HTML code when advancing from an incomplete lesson
+    const saved = await handleSubmitSolution(true);
+    if (saved) {
+      navigateToSiblingLesson(sibling);
+    }
   };
 
   const referenceSolution = useMemo(() => getLessonSolution(lesson, activeTech), [lesson, activeTech]);
@@ -705,10 +741,21 @@ export const HtmlLessonScreen: React.FC = () => {
           <View style={{ width: 40 }} />
         </View>
         <View style={styles.emptyContainer}>
-          <Text style={styles.emptyText}>Could not load the requested lesson.</Text>
-          <TouchableOpacity style={[styles.primaryBtn, { backgroundColor: theme.primary }]} onPress={() => navigation.goBack()}>
-            <Text style={styles.primaryBtnText}>Back to Course</Text>
-          </TouchableOpacity>
+          <Text style={styles.emptyText}>{loadError || 'Could not load the requested lesson.'}</Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+              onPress={() => loadLesson(currentId || targetId)}
+            >
+              <Text style={styles.primaryBtnText}>Retry</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { backgroundColor: '#64748B' }]}
+              onPress={() => navigation.goBack()}
+            >
+              <Text style={styles.primaryBtnText}>Back to Course</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </SafeAreaView>
     );
@@ -738,26 +785,25 @@ export const HtmlLessonScreen: React.FC = () => {
         </View>
 
         <TouchableOpacity
-          style={[styles.completeCheckBtn, isCompleted && styles.completeCheckBtnActive]}
+          style={[
+            styles.completeCheckBtn,
+            isCompleted && styles.completeCheckBtnActive,
+            !isCompleted && isPendingSync && { backgroundColor: '#FEF3C7', borderColor: '#F59E0B', borderWidth: 1 }
+          ]}
           activeOpacity={0.7}
-          onPress={async () => {
-            const lessonResolvedId = resolveLessonId(lesson, currentId);
-            if (lessonResolvedId) {
-              try {
-                await fullstackApi.completeLesson(lessonResolvedId, activeTech, userCode || '');
-                setIsCompleted(true);
-                setSubmissionFeedback({
-                  type: 'success',
-                  message: '✓ Lesson marked as completed and progress saved!'
-                });
-              } catch (e) {
-                console.warn('Manual complete error:', e);
-              }
+          onPress={() => {
+            if (isCompleted) {
+              setSubmissionFeedback({
+                type: 'success',
+                message: '✓ Lesson is already completed and synced.'
+              });
+              return;
             }
+            void handleSubmitSolution(true);
           }}
           accessibilityLabel="Mark lesson as completed"
         >
-          <Icon name="check" size={16} color={isCompleted ? '#FFFFFF' : '#94A3B8'} />
+          <Icon name="check" size={16} color={isCompleted ? '#FFFFFF' : isPendingSync ? '#B45309' : '#94A3B8'} />
         </TouchableOpacity>
       </View>
 
@@ -1095,7 +1141,7 @@ export const HtmlLessonScreen: React.FC = () => {
               style={[styles.submitBtn, { backgroundColor: theme.primary }, submitting && { opacity: 0.7 }]}
               activeOpacity={0.85}
               disabled={submitting}
-              onPress={handleSubmitSolution}
+              onPress={() => { void handleSubmitSolution(false); }}
             >
               {submitting ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
@@ -1173,27 +1219,27 @@ export const HtmlLessonScreen: React.FC = () => {
           ) : null}
 
           {nextLesson ? (
-            <TouchableOpacity
-              style={[
-                styles.nextLessonDarkBtn,
-                { backgroundColor: isCompleted ? '#059669' : '#0F172A' },
-                !prevLesson && { flex: 1 }
-              ]}
-              onPress={() => {
-                if (!isCompleted) {
-                  Alert.alert(
-                    'Complete Current Lesson 🔒',
-                    'Please check and submit your code for this lesson before proceeding to the next lesson.',
-                    [
-                      { text: 'Check Code Now', onPress: handleSubmitSolution }
-                    ]
-                  );
-                } else {
-                  handleCompleteAndNext(nextLesson);
-                }
-              }}
-              activeOpacity={0.85}
-            >
+                    <TouchableOpacity
+                      style={[
+                        styles.nextLessonDarkBtn,
+                        { backgroundColor: isCompleted ? '#059669' : '#0F172A' },
+                        !prevLesson && { flex: 1 }
+                      ]}
+                      onPress={() => {
+                        if (!isCompleted) {
+                          Alert.alert(
+                            'Complete Current Lesson 🔒',
+                            'Please check and submit your code for this lesson before proceeding to the next lesson.',
+                            [
+                              { text: 'Check Code Now', onPress: () => { void handleSubmitSolution(true); } }
+                            ]
+                          );
+                        } else {
+                          void handleCompleteAndNext(nextLesson);
+                        }
+                      }}
+                      activeOpacity={0.85}
+                    >
               <Text
                 style={styles.nextLessonDarkBtnText}
                 numberOfLines={1}
@@ -1211,14 +1257,12 @@ export const HtmlLessonScreen: React.FC = () => {
                 !prevLesson && { flex: 1 }
               ]}
               onPress={async () => {
-                const lessonResolvedId = resolveLessonId(lesson, currentId);
-                if (lessonResolvedId) {
-                  try {
-                    await fullstackApi.completeLesson(lessonResolvedId, activeTech, userCode || '');
-                  } catch (e) {}
+                if (isCompleted) {
+                  void fetchStreakCount();
+                  setShowStreakModal(true);
+                  return;
                 }
-                setStreakCount(prev => Math.max(1, prev + 1));
-                setShowStreakModal(true);
+                await handleSubmitSolution();
               }}
               activeOpacity={0.85}
             >

@@ -1,8 +1,14 @@
 import { authApi } from '../api/authApi';
 import { storage } from './storage';
+import { clearCourseMemoryCache } from '../utils/courseNormalization';
 
 export async function clearSession() {
-  await Promise.all([storage.removeToken(), storage.removeUser()]);
+  clearCourseMemoryCache();
+  await Promise.all([
+    storage.removeToken(),
+    storage.removeUser(),
+    storage.removeSubscriptionStatus(),
+  ]);
 }
 
 export async function restoreValidatedSession() {

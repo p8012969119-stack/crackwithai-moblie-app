@@ -14,10 +14,21 @@ import {
   Alert
 } from 'react-native';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
-import { fullstackApi, getLocalCompletedLessons } from '../../api/fullstackApi';
-import { HtmlCourse, HtmlModule, HtmlLesson, FullStackProgress } from '../../types/fullstack';
+import {
+  fullstackApi,
+  getConfirmedProgressSnapshot,
+  getPendingCompletions,
+} from '../../api/fullstackApi';
+import {
+  HtmlCourse,
+  HtmlModule,
+  HtmlLesson,
+  FullStackProgress,
+  PendingLessonCompletion,
+} from '../../types/fullstack';
 import { getCourseForTech, FULLSTACK_TRACKS } from '../../data/fullstackHtmlData';
-import { getFastCourse, normalizeCourse, cacheCourseData } from '../../utils/courseNormalization';
+import { getFastCourse, getCachedCourse, normalizeCourse, cacheCourseData } from '../../utils/courseNormalization';
+import { useAuth } from '../../store/AuthContext';
 
 const isLessonFinished = (l: HtmlLesson, set: Set<string>, courseTech?: string): boolean => {
   if (!l || !set || set.size === 0) return false;
@@ -77,6 +88,7 @@ export const HtmlCourseScreen: React.FC = () => {
 
 const HtmlCourseMainScreen: React.FC<{ tech: string }> = ({ tech }) => {
   const navigation = useNavigation<any>();
+  const { user } = useAuth();
   const activeTrack = useMemo(() => {
     return FULLSTACK_TRACKS.find(t => t.id === tech) || FULLSTACK_TRACKS[0];
   }, [tech]);
@@ -85,10 +97,12 @@ const HtmlCourseMainScreen: React.FC<{ tech: string }> = ({ tech }) => {
     return TECH_BRAND_COLORS[tech] || DEFAULT_BRAND_COLOR;
   }, [tech]);
 
-  // Instant normalized course data on initial mount (0ms latency)
-  const [course, setCourse] = useState<HtmlCourse>(() => getFastCourse(tech));
+  // Load real backend course structure (falling back to cached real course or static stub only when offline)
+  const [course, setCourse] = useState<HtmlCourse | null>(null);
   const [progress, setProgress] = useState<FullStackProgress | null>(null);
-  const [loading, setLoading] = useState<boolean>(false);
+  const [pendingCompletions, setPendingCompletions] = useState<PendingLessonCompletion[]>([]);
+  const [retryingSync, setRetryingSync] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [showStreakModal, setShowStreakModal] = useState<boolean>(false);
 
@@ -99,63 +113,94 @@ const HtmlCourseMainScreen: React.FC<{ tech: string }> = ({ tech }) => {
     'mod-0': true
   });
 
+  const handleRetryPending = useCallback(async () => {
+    if (retryingSync) return;
+    setRetryingSync(true);
+    try {
+      const result = await fullstackApi.retryPendingCompletions(tech);
+      if (result.progress) {
+        setProgress(result.progress);
+      }
+      const remaining = await getPendingCompletions(tech);
+      setPendingCompletions(remaining);
+    } catch {
+      // keep pending items safely queued
+    } finally {
+      setRetryingSync(false);
+    }
+  }, [tech, retryingSync]);
+
   const loadData = useCallback(async () => {
     try {
-      // 1. Immediately read local progress from device storage (0ms instant render)
-      const localCompleted = await getLocalCompletedLessons(tech);
-      if (localCompleted.length > 0) {
-        setProgress(prev => {
-          if (!prev || prev.completedLessonIds.length < localCompleted.length) {
-            return {
-              courseId: tech,
-              completedLessonIds: localCompleted,
-              totalLessons: prev?.totalLessons || 0,
-              completedCount: localCompleted.length,
-              percentage: prev?.percentage || 0,
-              lastLessonId: undefined,
-            };
-          }
-          return prev;
-        });
+      // 1. Read last server-confirmed progress & separate pending queue for current user
+      const [confirmedSnap, pendingList, cachedBackendCourse] = await Promise.all([
+        getConfirmedProgressSnapshot(tech),
+        getPendingCompletions(tech),
+        getCachedCourse(tech),
+      ]);
+
+      setProgress(confirmedSnap);
+      setPendingCompletions(pendingList);
+      if (cachedBackendCourse) {
+        setCourse(prev => prev ?? cachedBackendCourse);
       }
 
-      // 2. Fetch course data & fresh backend progress concurrently
+      // 2. Fetch actual backend course data & live backend progress concurrently
       const [courseData, progressData] = await Promise.all([
         (tech === 'html' ? fullstackApi.getHtmlCourse() : fullstackApi.getCourse(tech)).catch(() => null),
         fullstackApi.getProgress(tech).catch(() => null)
       ]);
 
+      let resolvedCourse: HtmlCourse | null = null;
       if (courseData && courseData.modules && courseData.modules.length > 0) {
-        const normalized = normalizeCourse(courseData);
-        setCourse(normalized);
-        cacheCourseData(tech, normalized);
+        resolvedCourse = normalizeCourse(courseData);
+        setCourse(resolvedCourse);
+        cacheCourseData(tech, resolvedCourse);
+      } else if (cachedBackendCourse) {
+        resolvedCourse = cachedBackendCourse;
+        setCourse(prev => prev ?? cachedBackendCourse);
       } else {
-        setCourse(prev => prev || getFastCourse(tech));
+        resolvedCourse = getFastCourse(tech);
+        setCourse(prev => prev ?? resolvedCourse);
       }
 
       if (progressData) {
         setProgress(progressData);
+        const latestPending = await getPendingCompletions(tech);
+        setPendingCompletions(latestPending);
+
+        // Auto-retry any retryable pending completions when server is reachable
+        if (progressData.source === 'server' && latestPending.some(item => item.retryable !== false)) {
+          const retryResult = await fullstackApi.retryPendingCompletions(tech).catch(() => null);
+          if (retryResult?.progress) {
+            setProgress(retryResult.progress);
+          }
+          setPendingCompletions(await getPendingCompletions(tech));
+        }
       }
 
       // Default expand the first module
-      const targetCourse = courseData ? normalizeCourse(courseData) : getFastCourse(tech);
-      if (targetCourse?.modules?.length) {
-        const firstId = targetCourse.modules[0]._id || targetCourse.modules[0].id || '0';
+      if (resolvedCourse?.modules?.length) {
+        const firstId = resolvedCourse.modules[0]._id || resolvedCourse.modules[0].id || '0';
         setExpandedModules(prev => ({ ...prev, [firstId]: true }));
       }
     } catch (err) {
       console.warn('Failed to load course details from database, applying fallback', err);
-      setCourse(getFastCourse(tech));
+      const cached = await getCachedCourse(tech);
+      setCourse(cached || getFastCourse(tech));
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [tech]);
+  }, [tech, user?._id]);
 
   useEffect(() => {
-    setCourse(getFastCourse(tech));
+    setCourse(null);
+    setProgress(null);
+    setPendingCompletions([]);
+    setLoading(true);
     loadData();
-  }, [tech, loadData]);
+  }, [tech, user?._id, loadData]);
 
   useFocusEffect(
     useCallback(() => {
@@ -188,7 +233,11 @@ const HtmlCourseMainScreen: React.FC<{ tech: string }> = ({ tech }) => {
     return new Set(progress?.completedLessonIds || []);
   }, [progress?.completedLessonIds]);
 
-  const activeCourse = course || getCourseForTech(tech);
+  const pendingSet = useMemo(() => {
+    return new Set(pendingCompletions.map(p => p.lessonId));
+  }, [pendingCompletions]);
+
+  const activeCourse = course;
   const sortedModules = useMemo(() => {
     if (!activeCourse?.modules) return [];
     return [...activeCourse.modules].sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -198,9 +247,18 @@ const HtmlCourseMainScreen: React.FC<{ tech: string }> = ({ tech }) => {
     return sortedModules.flatMap(m => m.lessons || []);
   }, [sortedModules]);
 
-  const totalLessonsCount = activeCourse?.totalLessons || allLessons.length || activeTrack.lessonsCount || 25;
-  const completedLessonsCount = allLessons.filter(l => isLessonFinished(l, completedSet, tech)).length;
-  const percent = totalLessonsCount > 0 ? Math.min(100, Math.round((completedLessonsCount / totalLessonsCount) * 100)) : 0;
+  const totalLessonsCount = (progress?.totalLessons && progress.totalLessons > 0)
+    ? progress.totalLessons
+    : (activeCourse?.totalLessons || allLessons.length || activeTrack.lessonsCount || 0);
+  const hasAuthoritativeProgress = Boolean(
+    progress && (progress.source === 'server' || progress.source === 'confirmed_cache' || progress.totalLessons > 0)
+  );
+  const completedLessonsCount = hasAuthoritativeProgress && progress
+    ? Math.min(totalLessonsCount > 0 ? totalLessonsCount : progress.completedCount, progress.completedCount)
+    : 0;
+  const percent = hasAuthoritativeProgress && progress
+    ? progress.percentage
+    : 0;
 
   const currentTrackIndex = useMemo(() => {
     return FULLSTACK_TRACKS.findIndex(
@@ -290,6 +348,24 @@ const HtmlCourseMainScreen: React.FC<{ tech: string }> = ({ tech }) => {
               <View style={[styles.progressBarFill, { width: `${Math.max(4, percent)}%`, backgroundColor: '#10B981' }]} />
             </View>
           </View>
+
+          {pendingCompletions.length > 0 && (
+            <View style={styles.pendingSyncBanner}>
+              <Text style={styles.pendingSyncText}>
+                {pendingCompletions.length} lesson {pendingCompletions.length === 1 ? 'submission is' : 'submissions are'} pending server confirmation.
+              </Text>
+              <TouchableOpacity
+                style={styles.pendingSyncBtn}
+                onPress={handleRetryPending}
+                disabled={retryingSync}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.pendingSyncBtnText}>
+                  {retryingSync ? 'Syncing...' : 'Retry Sync'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* Course Completed 100% Celebration Card */}
           {percent >= 100 && (
@@ -392,6 +468,7 @@ const HtmlCourseMainScreen: React.FC<{ tech: string }> = ({ tech }) => {
                       {moduleLessons.map((lesson: HtmlLesson, lessonIdx: number) => {
                         const lessonId = lesson._id || lesson.id || lesson.slug || `les-${lessonIdx}`;
                         const isCompleted = isLessonFinished(lesson, completedSet, tech);
+                        const isPendingSync = !isCompleted && isLessonFinished(lesson, pendingSet, tech);
                         const lessonNum = lesson.order || lessonIdx + 1;
                         const overallIndex = allLessons.findIndex(l =>
                           (l._id && l._id === lesson._id) ||
@@ -456,13 +533,25 @@ const HtmlCourseMainScreen: React.FC<{ tech: string }> = ({ tech }) => {
                             <View style={styles.lessonRowRight}>
                               <View style={[
                                 styles.startBadgePill,
-                                isCompleted ? styles.startBadgeCompleted : !isUnlocked ? { backgroundColor: '#E2E8F0' } : { backgroundColor: brandColor.pillBg }
+                                isCompleted
+                                  ? styles.startBadgeCompleted
+                                  : isPendingSync
+                                    ? styles.startBadgePending
+                                    : !isUnlocked
+                                      ? { backgroundColor: '#E2E8F0' }
+                                      : { backgroundColor: brandColor.pillBg }
                               ]}>
                                 <Text style={[
                                   styles.startBadgeText,
-                                  isCompleted ? styles.startBadgeTextCompleted : !isUnlocked ? { color: '#94A3B8' } : { color: brandColor.pillText }
+                                  isCompleted
+                                    ? styles.startBadgeTextCompleted
+                                    : isPendingSync
+                                      ? styles.startBadgePendingText
+                                      : !isUnlocked
+                                        ? { color: '#94A3B8' }
+                                        : { color: brandColor.pillText }
                                 ]} numberOfLines={1}>
-                                  {isCompleted ? 'Done ✓' : !isUnlocked ? 'Locked 🔒' : 'Start ➔'}
+                                  {isCompleted ? 'Done ✓' : isPendingSync ? 'Pending' : !isUnlocked ? 'Locked 🔒' : 'Start ➔'}
                                 </Text>
                               </View>
                             </View>
@@ -881,5 +970,43 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '800',
+  },
+  pendingSyncBanner: {
+    marginTop: 10,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  pendingSyncText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#92400E',
+  },
+  pendingSyncBtn: {
+    backgroundColor: '#D97706',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  pendingSyncBtnText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  startBadgePending: {
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+  },
+  startBadgePendingText: {
+    color: '#B45309',
   }
 });

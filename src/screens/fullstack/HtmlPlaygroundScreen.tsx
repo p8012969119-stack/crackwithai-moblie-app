@@ -52,6 +52,7 @@ export const HtmlPlaygroundScreen: React.FC = () => {
   const [validationResult, setValidationResult] = useState<HtmlValidationResult | null>(null);
   const [taskResult, setTaskResult] = useState<PracticeVerificationResult | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
+  const [submittingComplete, setSubmittingComplete] = useState<boolean>(false);
   const [saveToast, setSaveToast] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
 
@@ -651,18 +652,25 @@ export const HtmlPlaygroundScreen: React.FC = () => {
 
               {taskResult?.allPassed && lessonId && (
                 <TouchableOpacity
-                  style={styles.completeLessonBtn}
+                  style={[styles.completeLessonBtn, submittingComplete && { opacity: 0.65 }]}
+                  disabled={submittingComplete}
                   onPress={async () => {
+                    if (submittingComplete) return;
+                    setSubmittingComplete(true);
                     try {
-                      await fullstackApi.completeLesson(lessonId, undefined, code);
+                      await fullstackApi.completeLesson(lessonId, 'html', code);
                       Alert.alert('Lesson complete', 'The server verified your practice and saved your progress.');
                     } catch (error: any) {
                       Alert.alert('Practice not saved', error.message || 'Please check your code and retry.');
+                    } finally {
+                      setSubmittingComplete(false);
                     }
                   }}
                 >
                   <Icon name="award" size={16} color="#FFFFFF" />
-                  <Text style={styles.completeLessonBtnText}>Mark Lesson Complete</Text>
+                  <Text style={styles.completeLessonBtnText}>
+                    {submittingComplete ? 'Saving to server...' : 'Mark Lesson Complete'}
+                  </Text>
                 </TouchableOpacity>
               )}
             </View>

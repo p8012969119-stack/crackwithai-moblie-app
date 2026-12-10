@@ -1,126 +1,100 @@
 import { NativeModules, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const TUNNEL_LHR_URL = 'https://e1d334cc13abac.lhr.life/api';
+const PRODUCTION_API_URL = 'https://cwa-backend.onrender.com/api';
+const TUNNEL_LHR_URL = 'https://ce241be0529ecb.app.lhr.life/api';
 const TUNNEL_LOCA_URL = 'https://little-forks-sing.loca.lt/api';
-const TUNNEL_CF_URL = 'https://objects-introduces-replace-wealth.trycloudflare.com/api';
+const TUNNEL_CF_URL = 'https://habits-laundry-metal-material.trycloudflare.com/api';
+const TUNNEL_CF_URL_ALT = 'https://limit-electoral-photographic-ooo.trycloudflare.com/api';
 const LOCAL_URL = 'http://127.0.0.1:5001/api';
-const DEV_LAN_URL = 'http://172.168.7.186:5001/api';
-const DEV_LAN_URL_ALT = 'http://172.168.7.188:5001/api';
+const DEV_LAN_URL = 'http://172.168.4.203:5001/api';
+const DEV_LAN_URL_ALT = 'http://172.168.7.186:5001/api';
 const USB_URL = 'http://169.254.33.184:5001/api';
 const EMULATOR_URL = 'http://10.0.2.2:5001/api';
 
-const FASTEST_URL_KEY = '@crackwithai_fastest_api_url_v2';
+const FASTEST_URL_KEY = '@crackwithai_fastest_api_url_v6';
 
-// Multi-tier resilient public endpoints (USB reverse first, then LAN, then live Cloudflare tunnel)
-export const CANDIDATE_URLS = [
-  LOCAL_URL,
-  DEV_LAN_URL,
-  TUNNEL_CF_URL,
-  EMULATOR_URL,
-  TUNNEL_LHR_URL,
-  TUNNEL_LOCA_URL,
-  DEV_LAN_URL_ALT,
-  USB_URL,
-];
+// Shared production backend for Mobile and Web release builds.
+export const CANDIDATE_URLS: string[] = [];
 
-let dynamicApiBaseUrl: string | null = LOCAL_URL;
-let probePromise: Promise<string> | null = null;
-let lastProbeTime = 0;
+export function isDevRuntime(): boolean {
+  if (typeof __DEV__ !== 'undefined') {
+    return Boolean(__DEV__);
+  }
+  return typeof process !== 'undefined' ? process.env?.NODE_ENV !== 'production' : false;
+}
 
-// Only restore cached URL if it is a valid, secure public URL to prevent trapped local IP issues
-try {
-  AsyncStorage.getItem(FASTEST_URL_KEY).then((cached) => {
-    if (cached && (cached.startsWith('https://') || cached === LOCAL_URL)) {
-      dynamicApiBaseUrl = cached;
-    }
-  }).catch(() => {});
-} catch (_) {}
+export function isProductionApiUrl(url: string | null | undefined): boolean {
+  return Boolean(url && url.trim().toLowerCase().includes('cwa-backend.onrender.com'));
+}
+
+export function resolveConfiguredDevUrl(overrideUrl?: string): string | null {
+  const raw = (
+    overrideUrl ??
+    (typeof process !== 'undefined' ? process.env?.EXPO_PUBLIC_API_URL : undefined) ??
+    ''
+  ).trim();
+  if (!raw || !/^https?:\/\/.+/i.test(raw)) {
+    return null;
+  }
+  return raw.replace(/\/+$/, '');
+}
+
+export function getApiBaseUrlConfigError(): string | null {
+  if (!isDevRuntime()) {
+    return null;
+  }
+  const configured = resolveConfiguredDevUrl();
+  if (!configured) {
+    return '[Config] Development API URL is not configured. Set EXPO_PUBLIC_API_URL to an isolated local or staging backend URL (e.g. http://127.0.0.1:5001/api). Refusing to fall back to production in development.';
+  }
+  if (isProductionApiUrl(configured)) {
+    return '[Config] Refusing to point a development build at the production API. Set EXPO_PUBLIC_API_URL to an isolated local or staging backend URL.';
+  }
+  return null;
+}
+
+export function getOptionalApiBaseUrl(): string {
+  if (!isDevRuntime()) {
+    return PRODUCTION_API_URL;
+  }
+  const configured = resolveConfiguredDevUrl();
+  if (!configured || isProductionApiUrl(configured)) {
+    return '';
+  }
+  return configured;
+}
+
+let dynamicApiBaseUrl: string | null = isDevRuntime() ? resolveConfiguredDevUrl() : PRODUCTION_API_URL;
 
 export const setDynamicApiBaseUrl = (url: string | null) => {
-  dynamicApiBaseUrl = url || TUNNEL_CF_URL;
-  if (url) {
-    AsyncStorage.setItem(FASTEST_URL_KEY, url).catch(() => {});
+  if (!isDevRuntime()) {
+    dynamicApiBaseUrl = PRODUCTION_API_URL;
+    return;
   }
+  const trimmed = url ? url.trim().replace(/\/+$/, '') : '';
+  dynamicApiBaseUrl = trimmed && !isProductionApiUrl(trimmed) ? trimmed : resolveConfiguredDevUrl();
 };
 
-export const probeFastestApiUrl = async (force: boolean = false): Promise<string> => {
-  const now = Date.now();
-  if (!force && lastProbeTime > 0 && now - lastProbeTime < 30000 && dynamicApiBaseUrl) {
-    return dynamicApiBaseUrl;
-  }
-  if (probePromise) {
-    return probePromise;
-  }
-
-  probePromise = (async () => {
-    const probe = async (url: string, timeoutMs: number): Promise<string> => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        const clean = url.replace(/\/+$/, '');
-        const res = await fetch(`${clean}/health`, {
-          method: 'GET',
-          headers: { 'Bypass-Tunnel-Reminder': 'true' },
-          signal: controller.signal,
-        });
-        clearTimeout(timer);
-        if (res.ok || res.status === 200) {
-          return url;
-        }
-        throw new Error('HTTP ' + res.status);
-      } catch (err) {
-        clearTimeout(timer);
-        throw err;
-      }
-    };
-
-    try {
-      const candidates = [
-        probe(LOCAL_URL, 800),
-        probe(DEV_LAN_URL, 800),
-        probe(TUNNEL_CF_URL, 2000),
-      ];
-      const fastest = await Promise.any(candidates);
-      if (fastest) {
-        lastProbeTime = Date.now();
-        setDynamicApiBaseUrl(fastest);
-        return fastest;
-      }
-    } catch {
-      // Probing failed; fallback safely to public tunnel
-    }
-
-    const fallback = TUNNEL_CF_URL;
-    setDynamicApiBaseUrl(fallback);
-    return fallback;
-  })();
-
-  const result = await probePromise;
-  probePromise = null;
-  return result;
+export const probeFastestApiUrl = async (_force: boolean = false): Promise<string> => {
+  return getDevApiBaseUrl();
 };
 
-export const getAlternateApiBaseUrl = (currentUrl: string): string | null => {
-  const cleanCurrent = (currentUrl || '').trim().replace(/\/$/, '');
-  const currentIndex = CANDIDATE_URLS.findIndex(url => url.replace(/\/$/, '') === cleanCurrent);
-  if (currentIndex >= 0) {
-    const nextIndex = (currentIndex + 1) % CANDIDATE_URLS.length;
-    return CANDIDATE_URLS[nextIndex];
-  }
-  return TUNNEL_CF_URL;
+export const getAlternateApiBaseUrl = (_currentUrl: string): string | null => {
+  return null;
 };
 
 export const getDevApiBaseUrl = (): string => {
-  if (dynamicApiBaseUrl) {
-    return dynamicApiBaseUrl;
+  if (!isDevRuntime()) {
+    return PRODUCTION_API_URL;
   }
 
-  if (process.env.EXPO_PUBLIC_API_URL) {
-    return process.env.EXPO_PUBLIC_API_URL;
+  const configError = getApiBaseUrlConfigError();
+  if (configError) {
+    throw new Error(configError);
   }
 
-  return LOCAL_URL;
+  return resolveConfiguredDevUrl() as string;
 };
 
 // Environment & App Configuration
@@ -128,10 +102,11 @@ export const CONFIG = {
   get API_BASE_URL(): string {
     return getDevApiBaseUrl();
   },
-  TIMEOUT: 4000,
+  TIMEOUT: 10000,
   STORAGE_KEYS: {
     AUTH_TOKEN: '@crackwithai_auth_token',
     USER_DATA: '@crackwithai_user_data',
+    SUBSCRIPTION_STATUS: '@crackwithai_subscription_status',
     LANGUAGE: '@crackwithai_user_language',
     SETTINGS: '@crackwithai_settings',
     FASTEST_API_URL: FASTEST_URL_KEY,
@@ -139,11 +114,11 @@ export const CONFIG = {
 };
 
 export const getPublicCertificateUrl = (code: string): string => {
-  const base = (dynamicApiBaseUrl || TUNNEL_CF_URL).replace(/\/api\/?$/, '');
+  const base = (getOptionalApiBaseUrl() || PRODUCTION_API_URL).replace(/\/api\/?$/, '');
   return `${base}/verify/${encodeURIComponent(code)}`;
 };
 
 export const getPublicCertificatePdfUrl = (code: string): string => {
-  const base = (dynamicApiBaseUrl || TUNNEL_CF_URL).replace(/\/api\/?$/, '');
+  const base = (getOptionalApiBaseUrl() || PRODUCTION_API_URL).replace(/\/api\/?$/, '');
   return `${base}/verify/${encodeURIComponent(code)}/pdf`;
 };

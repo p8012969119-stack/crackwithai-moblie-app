@@ -63,6 +63,24 @@ class StorageService {
     await this.removeItem(CONFIG.STORAGE_KEYS.USER_DATA);
   }
 
+  async saveSubscriptionStatus(status: any): Promise<void> {
+    await this.setItem(CONFIG.STORAGE_KEYS.SUBSCRIPTION_STATUS, JSON.stringify(status));
+  }
+
+  async getSubscriptionStatus(): Promise<any | null> {
+    const data = await this.getItem(CONFIG.STORAGE_KEYS.SUBSCRIPTION_STATUS);
+    if (!data) return null;
+    try {
+      return JSON.parse(data);
+    } catch {
+      return null;
+    }
+  }
+
+  async removeSubscriptionStatus(): Promise<void> {
+    await this.removeItem(CONFIG.STORAGE_KEYS.SUBSCRIPTION_STATUS);
+  }
+
   async clearAll(): Promise<void> {
     try {
       await AsyncStorage.clear();

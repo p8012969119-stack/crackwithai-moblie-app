@@ -1,6 +1,6 @@
 import React, {useState} from 'react';
 import {Image, ImageSourcePropType, View} from 'react-native';
-import {CONFIG, getDevApiBaseUrl} from '../constants/config';
+import {CONFIG, getOptionalApiBaseUrl} from '../constants/config';
 import {LearningIcon} from './learning/LearningLayout';
 const logos: Record<string, ImageSourcePropType> = {
   'chatgpt': require('../assets/tool-logos/chatgpt.png'),
@@ -52,7 +52,10 @@ const slugs: Record<string, string> = {
 export function resolveLogoUri(value?: string): string | undefined {
   if (!value) return undefined;
   if (/^https:\/\/[^\s/]+(?:\/[^\s]*)?$/i.test(value)) return value;
-  if (/^\/assets\/course-logos\/[a-z0-9-]+\.png$/.test(value)) return getDevApiBaseUrl().replace(/\/api\/?$/, '') + value;
+  if (/^\/assets\/course-logos\/[a-z0-9-]+\.png$/.test(value)) {
+    const base = getOptionalApiBaseUrl();
+    return base ? base.replace(/\/api\/?$/, '') + value : undefined;
+  }
   return undefined;
 }
 export const ToolLogo = ({courseKey, slug, logoUrl, size = 64}: {courseKey: string; slug?: string; logoUrl?: string; size?: number}) => {

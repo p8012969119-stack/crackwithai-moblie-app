@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -17,6 +17,8 @@ import { storage } from '../../services/storage';
 import { fullstackApi } from '../../api/fullstackApi';
 import { AI_AUTOMATION_STAGES, AIAutomationStage } from './aiAutomationCourseData';
 import { Icon } from '../../components/Icon';
+import { isCanonicalObjectId } from '../../utils/courseNormalization';
+import { resolveStageCompletionStatus } from '../../utils/aiCourseSync';
 
 const FONT_FAMILY = Platform.OS === 'android' ? 'sans-serif' : 'System';
 const FONT_FAMILY_MEDIUM = Platform.OS === 'android' ? 'sans-serif-medium' : 'System';
@@ -32,30 +34,77 @@ export const AIAutomationStageDetailScreen: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<'learn' | 'compare' | 'practice'>('learn');
   const [userPracticeText, setUserPracticeText] = useState<string>(stageData.practiceTask?.starterCode || '');
-  const [isCompleted, setIsCompleted] = useState<boolean>(false);
+  const [completionStatus, setCompletionStatus] = useState<'loading' | 'completed' | 'incomplete' | 'unknown'>('loading');
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [canonicalLessonId, setCanonicalLessonId] = useState<string | null>(null);
+  const [canonicalLessonSlug, setCanonicalLessonSlug] = useState<string | null>(null);
+  const [canonicalLookupError, setCanonicalLookupError] = useState<string | null>(null);
   const [practiceFeedback, setPracticeFeedback] = useState<{ success: boolean; message: string } | null>(null);
 
-  const storageKey = `@crackwithai_automation_progress_${user?._id || 'guest'}`;
+  const isCompleted = completionStatus === 'completed';
+  const currentUserId = user?._id || user?.id || null;
+  const storageKey = currentUserId ? `@crackwithai_automation_progress_${currentUserId}` : null;
+  const activeUidRef = useRef<string | null>(currentUserId);
+  const requestGenerationRef = useRef(0);
+  activeUidRef.current = currentUserId;
 
   useEffect(() => {
-    const checkCompletion = async () => {
-      try {
-        const stored = await storage.getItem(storageKey);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed.completedStageIds) && parsed.completedStageIds.includes(stageId)) {
-            setIsCompleted(true);
-          }
-        }
-      } catch {}
-    };
-    checkCompletion();
+    requestGenerationRef.current += 1;
+    setCompletionStatus('loading');
+    setCanonicalLessonId(null);
+    setCanonicalLessonSlug(null);
+    setCanonicalLookupError(null);
+  }, [currentUserId, stageId]);
+
+  const loadStageSyncState = React.useCallback(async () => {
+    const requestUserId = currentUserId;
+    const requestGen = ++requestGenerationRef.current;
+    const isStale = () => activeUidRef.current !== requestUserId || requestGenerationRef.current !== requestGen;
+
+    if (!requestUserId || !storageKey) {
+      setCompletionStatus('unknown');
+      setCanonicalLessonId(null);
+      setCanonicalLessonSlug(null);
+      setCanonicalLookupError(null);
+      return;
+    }
+
+    setCompletionStatus('loading');
+
+    try {
+      const [backendProgress, backendCourse] = await Promise.all([
+        fullstackApi.getProgress('ai-automation'),
+        fullstackApi.getCourse('ai-automation').catch(() => null),
+      ]);
+      if (isStale()) return;
+
+      const lookup = resolveStageCompletionStatus(backendCourse, backendProgress, stageId);
+      if (lookup.resolved) {
+        setCanonicalLessonId(lookup.resolved.lessonId);
+        setCanonicalLessonSlug(lookup.resolved.slug || null);
+      } else {
+        setCanonicalLessonId(null);
+        setCanonicalLessonSlug(null);
+      }
+      setCanonicalLookupError(lookup.error);
+      setCompletionStatus(lookup.status);
+    } catch {
+      if (isStale()) return;
+      setCanonicalLessonId(null);
+      setCanonicalLessonSlug(null);
+      setCompletionStatus('unknown');
+      setCanonicalLookupError('Could not reach the server to verify this lesson. Tap Retry when online.');
+    }
+  }, [stageId, storageKey, currentUserId]);
+
+  useEffect(() => {
+    void loadStageSyncState();
     if (stageData.practiceTask?.starterCode) {
       setUserPracticeText(stageData.practiceTask.starterCode);
     } else {
       setUserPracticeText('');
     }
-  }, [stageId, storageKey, stageData]);
+  }, [loadStageSyncState, stageData]);
 
   const handleVerifyPractice = () => {
     if (!userPracticeText.trim()) {
@@ -77,31 +126,55 @@ export const AIAutomationStageDetailScreen: React.FC = () => {
   };
 
   const handleMarkComplete = async () => {
+    if (submitting) return;
+    const requestUserId = currentUserId;
+    const requestGen = requestGenerationRef.current;
+    const isStale = () => activeUidRef.current !== requestUserId || requestGenerationRef.current !== requestGen;
+
+    if (!isCanonicalObjectId(canonicalLessonId)) {
+      const msg = 'Could not verify the canonical lesson identifier from the server. Please tap Retry first.';
+      setCanonicalLookupError(msg);
+      Alert.alert('Lesson Verification Required', msg);
+      return;
+    }
+
+    setSubmitting(true);
     try {
-      let completedList = [stageId];
-      const stored = await storage.getItem(storageKey);
+      const targetLessonId = canonicalLessonId!;
+      const targetLessonSlug = canonicalLessonSlug;
 
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed.completedStageIds)) {
-          completedList = Array.from(new Set([...parsed.completedStageIds, stageId]));
-        }
-      }
-
-      await storage.setItem(
-        storageKey,
-        JSON.stringify({
-          completedStageIds: completedList,
-          activeStageId: Math.min(AI_AUTOMATION_STAGES.length, stageId + 1),
-          updatedAt: new Date().toISOString()
-        })
+      const matchIds = targetLessonSlug ? [targetLessonId, targetLessonSlug] : [targetLessonId];
+      await fullstackApi.completeLesson(
+        targetLessonId,
+        'ai-automation',
+        userPracticeText.trim() || undefined,
+        matchIds
       );
+      if (isStale()) return;
 
-      try {
-        await fullstackApi.completeLesson(stageId.toString(), 'ai-automation');
-      } catch {}
+      let completedList = [stageId];
+      if (storageKey) {
+        const stored = await storage.getItem(storageKey);
 
-      setIsCompleted(true);
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed.completedStageIds)) {
+            completedList = Array.from(new Set([...parsed.completedStageIds, stageId]));
+          }
+        }
+
+        await storage.setItem(
+          storageKey,
+          JSON.stringify({
+            completedStageIds: completedList,
+            activeStageId: Math.min(AI_AUTOMATION_STAGES.length, stageId + 1),
+            updatedAt: new Date().toISOString()
+          })
+        );
+      }
+      if (isStale()) return;
+
+      setCompletionStatus('completed');
       Alert.alert('Stage Completed! 🎉', 'Great job mastering this AI Automation workflow stage!', [
         {
           text: 'Next Stage',
@@ -115,8 +188,13 @@ export const AIAutomationStageDetailScreen: React.FC = () => {
         },
         { text: 'Stay Here', style: 'cancel' }
       ]);
-    } catch {
-      setIsCompleted(true);
+    } catch (err: any) {
+      Alert.alert(
+        'Sync Failed',
+        err?.message || 'Could not save stage progress to the server. Please check your connection and retry.'
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -269,12 +347,38 @@ export const AIAutomationStageDetailScreen: React.FC = () => {
               </View>
             )}
 
+            {canonicalLookupError && (
+              <View style={[styles.feedbackBox, { backgroundColor: '#FEE2E2', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }]}>
+                <Text style={[styles.feedbackText, { color: '#991B1B', flex: 1 }]}>
+                  {canonicalLookupError}
+                </Text>
+                <TouchableOpacity onPress={() => void loadStageSyncState()}>
+                  <Text style={[styles.feedbackText, { color: '#991B1B', textDecorationLine: 'underline' }]}>Retry</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
             <TouchableOpacity
-              style={[styles.completeBtn, isCompleted && { backgroundColor: '#10B981' }]}
+              style={[
+                styles.completeBtn,
+                isCompleted && { backgroundColor: '#10B981' },
+                (submitting || !isCanonicalObjectId(canonicalLessonId)) && { opacity: 0.6 },
+              ]}
+              disabled={submitting || !isCanonicalObjectId(canonicalLessonId)}
               onPress={handleMarkComplete}
             >
               <Text style={styles.completeBtnText}>
-                {isCompleted ? 'Completed ✓ (Tap to Re-Save)' : 'Mark Lesson Complete ✓'}
+                {submitting
+                  ? 'Saving to server...'
+                  : completionStatus === 'loading'
+                    ? 'Verifying lesson status...'
+                    : !isCanonicalObjectId(canonicalLessonId)
+                      ? 'Canonical Mapping Unavailable — Retry Above'
+                      : isCompleted
+                        ? 'Completed ✓ (Tap to Re-Save)'
+                        : completionStatus === 'unknown'
+                          ? 'Mark Lesson Complete ✓ (Status Unverified)'
+                          : 'Mark Lesson Complete ✓'}
               </Text>
             </TouchableOpacity>
           </View>

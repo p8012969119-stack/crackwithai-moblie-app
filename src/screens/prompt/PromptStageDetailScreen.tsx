@@ -24,6 +24,12 @@ import { CertificateModal } from '../../components/CertificateModal';
 import { CourseCompletionStreakModal } from '../../components/learning/CourseCompletionStreakModal';
 import { PROMPT_STAGES, PromptStage } from './promptCourseData';
 import { PromptEvaluator, PromptEvaluationResult } from './PromptEvaluator';
+import { isCanonicalObjectId } from '../../utils/courseNormalization';
+import {
+  fetchCanonicalCertificate,
+  mapServerCourseProgressToStageIds,
+  resolveStageCompletionStatus,
+} from '../../utils/aiCourseSync';
 
 const FONT_FAMILY = Platform.OS === 'android' ? undefined : 'System';
 
@@ -38,7 +44,7 @@ const QUICK_SNIPPETS = [
 export const PromptStageDetailScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { user } = useAuth();
+  const { user, refreshProfile } = useAuth();
 
   const stageIdParam = route.params?.stageId || 1;
   const [currentStageId, setCurrentStageId] = useState<number>(Number(stageIdParam));
@@ -53,60 +59,85 @@ export const PromptStageDetailScreen: React.FC = () => {
   const [submissionFeedback, setSubmissionFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   const [completedStageIds, setCompletedStageIds] = useState<number[]>([]);
+  const [completionStatus, setCompletionStatus] = useState<'loading' | 'completed' | 'incomplete' | 'unknown'>('loading');
+  const [canonicalLessonId, setCanonicalLessonId] = useState<string | null>(null);
+  const [canonicalLessonSlug, setCanonicalLessonSlug] = useState<string | null>(null);
+  const [canonicalLookupError, setCanonicalLookupError] = useState<string | null>(null);
   const [showStreakModal, setShowStreakModal] = useState<boolean>(false);
   const [showCertificateModal, setShowCertificateModal] = useState<boolean>(false);
   const [earnedCertificate, setEarnedCertificate] = useState<Certificate | null>(null);
-  const [newStreak, setNewStreak] = useState<number>(1);
+  const [newStreak, setNewStreak] = useState<number>(0);
 
   const scrollViewRef = useRef<ScrollView>(null);
+  const activeUidRef = useRef<string | null>(user?._id || user?.id || null);
+  const requestGenerationRef = useRef<number>(0);
 
   const currentStage: PromptStage =
     PROMPT_STAGES.find((s) => s.id === currentStageId) || PROMPT_STAGES[0];
 
+  useEffect(() => {
+    const uid = user?._id || user?.id || null;
+    activeUidRef.current = uid;
+    requestGenerationRef.current += 1;
+    setCompletedStageIds([]);
+    setCompletionStatus('loading');
+    setCanonicalLessonId(null);
+    setCanonicalLessonSlug(null);
+    setCanonicalLookupError(null);
+    setEarnedCertificate(null);
+    setShowCertificateModal(false);
+    setShowStreakModal(false);
+  }, [user?._id, user?.id, currentStageId]);
+
   const loadStageProgress = useCallback(async () => {
+    const uid = user?._id || user?.id || null;
+    const generation = ++requestGenerationRef.current;
+    const isStale = () => activeUidRef.current !== uid || requestGenerationRef.current !== generation;
+
+    if (!uid) {
+      setCompletedStageIds([]);
+      setCompletionStatus('unknown');
+      setCanonicalLessonId(null);
+      setCanonicalLessonSlug(null);
+      setCanonicalLookupError(null);
+      return;
+    }
+
+    setCompletionStatus('loading');
+
     try {
-      const storageKey = `@crackwithai_prompt_progress_${user?._id || 'guest'}`;
-      const stored = await storage.getItem(storageKey);
-      let localList: number[] = [];
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed.completedStageIds)) {
-            localList = parsed.completedStageIds;
-          }
-        } catch {}
+      const [backendProgress, backendCourse] = await Promise.all([
+        fullstackApi.getProgress('prompt-engineering'),
+        fullstackApi.getCourse('prompt-engineering').catch(() => null),
+      ]);
+      if (isStale()) return;
+
+      const lookup = resolveStageCompletionStatus(backendCourse, backendProgress, currentStageId);
+      if (lookup.resolved) {
+        setCanonicalLessonId(lookup.resolved.lessonId);
+        setCanonicalLessonSlug(lookup.resolved.slug || null);
+      } else {
+        setCanonicalLessonId(null);
+        setCanonicalLessonSlug(null);
       }
+      setCanonicalLookupError(lookup.error);
+      setCompletionStatus(lookup.status);
 
-      const rawStoredLessons = await storage.getItem('@cwa_completed_lessons_prompt-engineering');
-      if (rawStoredLessons) {
-        try {
-          const parsedSlugs = JSON.parse(rawStoredLessons);
-          if (Array.isArray(parsedSlugs)) {
-            parsedSlugs.forEach((s: string) => {
-              const matched = PROMPT_STAGES.find(stg => stg.slug === s || String(stg.id) === s);
-              if (matched && !localList.includes(matched.id)) {
-                localList.push(matched.id);
-              }
-            });
-          }
-        } catch {}
+      const mapped = mapServerCourseProgressToStageIds(backendCourse, backendProgress, PROMPT_STAGES.length);
+      if (mapped.verified) {
+        setCompletedStageIds(Array.from(new Set(mapped.stageIds)));
+      } else {
+        setCompletedStageIds([]);
       }
-
-      try {
-        const bg = await fullstackApi.getProgress('prompt-engineering');
-        if (bg?.completedLessonIds?.length) {
-          bg.completedLessonIds.forEach((s: string) => {
-            const matched = PROMPT_STAGES.find(stg => stg.slug === s || String(stg.id) === s);
-            if (matched && !localList.includes(matched.id)) {
-              localList.push(matched.id);
-            }
-          });
-        }
-      } catch {}
-
-      setCompletedStageIds(Array.from(new Set(localList)));
-    } catch {}
-  }, [user?._id]);
+    } catch {
+      if (isStale()) return;
+      setCompletedStageIds([]);
+      setCanonicalLessonId(null);
+      setCanonicalLessonSlug(null);
+      setCompletionStatus('unknown');
+      setCanonicalLookupError('Could not reach the server to verify this lesson. Tap Retry when online.');
+    }
+  }, [user?._id, user?.id, currentStageId]);
 
   useEffect(() => {
     loadStageProgress();
@@ -155,6 +186,17 @@ export const PromptStageDetailScreen: React.FC = () => {
   };
 
   const handleSubmitStage = async () => {
+    const requestUid = user?._id || user?.id || null;
+    const requestGen = requestGenerationRef.current;
+    const isStale = () => activeUidRef.current !== requestUid || requestGenerationRef.current !== requestGen;
+
+    if (!isCanonicalObjectId(canonicalLessonId)) {
+      const msg = 'Could not verify the canonical lesson identifier from the server. Please tap Retry first.';
+      setCanonicalLookupError(msg);
+      setSubmissionFeedback({ type: 'error', message: msg });
+      return;
+    }
+
     if (!promptText.trim()) {
       setSubmissionFeedback({ type: 'error', message: 'Write your prompt in the editor before submitting.' });
       return;
@@ -164,6 +206,7 @@ export const PromptStageDetailScreen: React.FC = () => {
 
     try {
       const result = await PromptEvaluator.evaluatePrompt(promptText.trim(), currentStageId);
+      if (isStale()) return;
       setEvaluation(result);
       setShowErrorCard(true);
 
@@ -176,25 +219,37 @@ export const PromptStageDetailScreen: React.FC = () => {
         return;
       }
 
-      // 1. Instant local persistence
-      const updated = Array.from(new Set([...completedStageIds, currentStageId]));
-      setCompletedStageIds(updated);
+      const targetLessonId = canonicalLessonId!;
+      const matchIds = canonicalLessonSlug ? [targetLessonId, canonicalLessonSlug] : [targetLessonId];
 
-      const storageKey = `@crackwithai_prompt_progress_${user?._id || 'guest'}`;
-      const nextId = Math.min(12, currentStageId + 1);
-      await storage.setItem(storageKey, JSON.stringify({
-        completedStageIds: updated,
-        activeStageId: nextId,
-        updatedAt: new Date().toISOString()
-      }));
-
-      // 2. Concurrently push to server backend
-      const apiRes = await fullstackApi.completeLesson(
-        currentStage.slug,
+      // 1. Sync completion with server backend first (no false success on failure)
+      const apiRes: any = await fullstackApi.completeLesson(
+        targetLessonId,
         'prompt-engineering',
         promptText,
-        [String(currentStageId), currentStage.slug]
-      ).catch(() => null);
+        matchIds
+      );
+      if (isStale()) return;
+
+      // 2. Persist confirmed local state after server confirmation
+      const updated = Array.from(new Set([...completedStageIds, currentStageId]));
+      setCompletedStageIds(updated);
+      setCompletionStatus('completed');
+
+      if (requestUid) {
+        const storageKey = `@crackwithai_prompt_progress_${requestUid}`;
+        const nextId = Math.min(12, currentStageId + 1);
+        await storage.setItem(storageKey, JSON.stringify({
+          completedStageIds: updated,
+          activeStageId: nextId,
+          updatedAt: new Date().toISOString()
+        }));
+      }
+      if (isStale()) return;
+
+      if (refreshProfile) {
+        void refreshProfile();
+      }
 
       setSubmissionFeedback({
         type: 'success',
@@ -203,51 +258,30 @@ export const PromptStageDetailScreen: React.FC = () => {
 
       // 3. CHECK FOR COMPLETE COURSE MASTERY (All 12 stages finished!)
       if (updated.length >= 12 || currentStageId === 12 || apiRes?.courseCompleted) {
-        const calculatedStreak = (user?.courseStreak || user?.streak || 0) + 1;
-        setNewStreak(calculatedStreak);
+        const serverStreak =
+          typeof apiRes?.streak?.learningStreak === 'number'
+            ? apiRes.streak.learningStreak
+            : typeof apiRes?.streak?.current === 'number'
+              ? apiRes.streak.current
+              : typeof apiRes?.streak === 'number'
+                ? apiRes.streak
+                : (user?.learningStreak ?? user?.streak ?? 0);
+        setNewStreak(serverStreak);
 
-        // Fetch / generate certificate
-        let certObj: Certificate | null = null;
+        // Fetch verified server certificate cleanly; never generate client-side placeholder certificates
         try {
-          const certRes = await fullstackApi.getCertificate('prompt-engineering').catch(() => null);
-          if (certRes) {
-            certObj = {
-              _id: certRes.id || `cert-prompt-${Date.now()}`,
-              user: user?._id || 'guest',
-              course: 'prompt-engineering',
-              certificateId: certRes.verificationId || certRes.id,
-              certificateNumber: certRes.verificationId || certRes.id,
-              verificationCode: certRes.verificationId || certRes.id,
-              recipientName: certRes.studentName || user?.fullName || user?.name || 'AI Prompt Engineer',
-              userName: certRes.studentName || user?.fullName || user?.name || 'AI Prompt Engineer',
-              courseName: 'Prompt Engineering Mastery',
-              issueDate: certRes.completedDate || new Date().toISOString(),
-              issuedAt: certRes.completedDate || new Date().toISOString(),
-              percentage: 100,
-              status: 'active',
-            };
+          const certObj = await fetchCanonicalCertificate(
+            'prompt-engineering',
+            'Prompt Engineering Mastery',
+            user?.fullName || user?.name
+          );
+          if (activeUidRef.current === (user?._id || user?.id || null)) {
             setEarnedCertificate(certObj);
           }
-        } catch {}
-
-        if (!certObj) {
-          const certNumber = `CWA-PROMPT-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-          const fallbackCert: Certificate = {
-            _id: `cert-prompt-${Date.now()}`,
-            user: user?._id || 'guest',
-            course: 'prompt-engineering',
-            certificateId: certNumber,
-            certificateNumber: certNumber,
-            verificationCode: certNumber,
-            recipientName: user?.fullName || user?.name || 'AI Prompt Engineer',
-            userName: user?.fullName || user?.name || 'AI Prompt Engineer',
-            courseName: 'Prompt Engineering Mastery',
-            issueDate: new Date().toISOString(),
-            issuedAt: new Date().toISOString(),
-            percentage: 100,
-            status: 'active',
-          };
-          setEarnedCertificate(fallbackCert);
+        } catch {
+          if (activeUidRef.current === (user?._id || user?.id || null)) {
+            setEarnedCertificate(null);
+          }
         }
 
         // Trigger Streak Celebration Modal!
@@ -270,7 +304,7 @@ export const PromptStageDetailScreen: React.FC = () => {
     }
   };
 
-  const isCurrentCompleted = completedStageIds.includes(currentStageId);
+  const isCurrentCompleted = completionStatus === 'completed';
   const isFirstStage = currentStageId <= 1;
   const isLastStage = currentStageId >= 12;
 
@@ -477,6 +511,15 @@ export const PromptStageDetailScreen: React.FC = () => {
                 />
               </View>
 
+              {canonicalLookupError && (
+                <View style={[styles.bannerBox, styles.bannerError, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }]}>
+                  <Text style={[styles.bannerText, { color: '#DC2626', flex: 1 }]}>{canonicalLookupError}</Text>
+                  <TouchableOpacity onPress={() => void loadStageProgress()}>
+                    <Text style={[styles.bannerText, { color: '#DC2626', textDecorationLine: 'underline', marginLeft: 10 }]}>Retry</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
               {/* Action Control Buttons */}
               <View style={styles.actionButtonsRow}>
                 <TouchableOpacity
@@ -493,15 +536,26 @@ export const PromptStageDetailScreen: React.FC = () => {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[styles.submitBtn, submitting && { opacity: 0.7 }]}
+                  style={[
+                    styles.submitBtn,
+                    (submitting || !isCanonicalObjectId(canonicalLessonId)) && { opacity: 0.65 },
+                  ]}
                   activeOpacity={0.85}
-                  disabled={submitting}
+                  disabled={submitting || !isCanonicalObjectId(canonicalLessonId)}
                   onPress={handleSubmitStage}
                 >
                   {submitting ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
-                    <Text style={styles.submitBtnText} numberOfLines={1}>Mark Complete</Text>
+                    <Text style={styles.submitBtnText} numberOfLines={1}>
+                      {completionStatus === 'loading'
+                        ? 'Verifying...'
+                        : !isCanonicalObjectId(canonicalLessonId)
+                          ? 'Unavailable'
+                          : isCurrentCompleted
+                            ? 'Completed ✓'
+                            : 'Mark Complete'}
+                    </Text>
                   )}
                 </TouchableOpacity>
               </View>

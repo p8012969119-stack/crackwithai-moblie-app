@@ -27,12 +27,14 @@ import { storage } from '../../services/storage';
 import { Icon } from '../../components/Icon';
 import { ToolLogo } from '../../components/ToolLogo';
 import { LaptopTechIllustration } from '../../components/LaptopTechIllustration';
+import { resolveCanonicalLearningStreak } from '../../utils/courseNormalization';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const SANS_SERIF_FONT = Platform.OS === 'android' ? 'Roboto' : undefined;
 
 export const HomeScreen = ({ navigation }: any) => {
-  const { user } = useAuth();
+  const { user, isRestoringSession } = useAuth();
+  const currentUid = user?._id || user?.id || null;
   const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
   const [fullstackProgress, setFullstackProgress] = useState<FullStackCourseProgress | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -42,8 +44,30 @@ export const HomeScreen = ({ navigation }: any) => {
   const [showQuickMenu, setShowQuickMenu] = useState<boolean>(false);
 
   const request = useRef<AbortController | null>(null);
+  const activeUidRef = useRef<string | null>(currentUid);
+
+  useEffect(() => {
+    if (activeUidRef.current !== currentUid) {
+      activeUidRef.current = currentUid;
+      request.current?.abort();
+      request.current = null;
+      setDashboardData(null);
+      setFullstackProgress(null);
+      setError(null);
+      setRefreshing(false);
+    }
+  }, [currentUid]);
+
   const fetchDashboard = useCallback(async () => {
+    if (!currentUid || isRestoringSession) {
+      setDashboardData(null);
+      setFullstackProgress(null);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     if (request.current) return;
+    const expectedUid = currentUid;
     const controller = new AbortController();
     request.current = controller;
     setError(null);
@@ -53,17 +77,10 @@ export const HomeScreen = ({ navigation }: any) => {
         aiApi.getTools(controller.signal),
         fullstackApi.getFullStackProgress(),
       ]);
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || activeUidRef.current !== expectedUid) return;
       if (dashboard.status === 'fulfilled') setDashboardData(dashboard.value.data);
       if (toolResult.status === 'fulfilled') setTools(toolResult.value.data);
       if (fsResult.status === 'fulfilled') setFullstackProgress(fsResult.value);
-    } catch {
-      if (!controller.signal.aborted) {
-        try {
-          const fallback = await userApi.getDashboard();
-          setDashboardData(fallback.data);
-        } catch (e) {}
-      }
     } finally {
       if (!controller.signal.aborted) {
         setLoading(false);
@@ -71,16 +88,24 @@ export const HomeScreen = ({ navigation }: any) => {
         request.current = null;
       }
     }
-  }, []);
+  }, [currentUid, isRestoringSession]);
 
   useFocusEffect(
     useCallback(() => {
+      if (!currentUid || isRestoringSession) {
+        setDashboardData(null);
+        setFullstackProgress(null);
+        return () => {
+          request.current?.abort();
+          request.current = null;
+        };
+      }
       void fetchDashboard();
       return () => {
         request.current?.abort();
         request.current = null;
       };
-    }, [fetchDashboard])
+    }, [currentUid, isRestoringSession, fetchDashboard])
   );
 
   const onRefresh = () => {
@@ -96,21 +121,35 @@ export const HomeScreen = ({ navigation }: any) => {
     );
   }
 
-  const rawName = user?.fullName || user?.name || 'Prakash';
+  const rawName = user?.fullName || user?.name || 'Learner';
   const firstName = rawName.split(' ')[0];
 
-  // Map module progress by tech slug
+  // Map module progress by tech slug and canonical course slugs
   const courseProgressMap = useMemo(() => {
     const map: Record<string, { completed: number; total: number; percent: number; isCompleted: boolean }> = {};
     if (fullstackProgress?.modules) {
+      const aliasBySlug: Record<string, string[]> = {
+        'rest-api-architecture': ['restapi', 'rest-api'],
+        'authentication-jwt-security': ['auth', 'authentication'],
+        'fullstack-final-project': ['capstone', 'finalproject', 'final-project'],
+        expressjs: ['express'],
+      };
       for (const mod of fullstackProgress.modules) {
-        const key = mod.id?.toLowerCase() || '';
-        map[key] = {
+        const entry = {
           completed: mod.completedLessons || 0,
           total: mod.totalLessons || 0,
           percent: mod.progressPercentage || 0,
           isCompleted: Boolean(mod.isCompleted || (mod.totalLessons > 0 && mod.completedLessons >= mod.totalLessons)),
         };
+        const key = mod.id?.toLowerCase() || '';
+        if (key) map[key] = entry;
+        for (const slug of mod.courseSlugs || []) {
+          const cleanSlug = slug.toLowerCase();
+          map[cleanSlug] = entry;
+          for (const alias of aliasBySlug[cleanSlug] || []) {
+            map[alias] = entry;
+          }
+        }
       }
     }
     return map;
@@ -119,30 +158,10 @@ export const HomeScreen = ({ navigation }: any) => {
   const totalLessonsCount = fullstackProgress?.totalLessons || dashboardData?.totalLessonsCount || 171;
   const completedLessonsCount = fullstackProgress?.completedLessons ?? dashboardData?.completedLessonsCount ?? 0;
 
-  // Streak calculated strictly by completed courses count (1 course done = 1 streak)
-  const courseStreakCount = useMemo(() => {
-    let count = 0;
-    if (fullstackProgress?.modules && fullstackProgress.modules.length > 0) {
-      const allModulesDone = fullstackProgress.modules.every(
-        (mod: any) => Boolean(mod.isCompleted || (mod.totalLessons > 0 && mod.completedLessons >= mod.totalLessons))
-      );
-      if (allModulesDone || fullstackProgress?.courseCompleted || (fullstackProgress?.overallPercentage ?? 0) >= 100) {
-        count += 1;
-      }
-    }
-    const certCount = dashboardData?.certificatesCount || 0;
-    count = Math.max(count, certCount);
-    if (Array.isArray(dashboardData?.completedCourses)) {
-      count = Math.max(count, dashboardData.completedCourses.length);
-    } else if (typeof dashboardData?.completedCourses === 'number') {
-      count = Math.max(count, dashboardData.completedCourses);
-    }
-    if (typeof user?.courseStreak === 'number' && user.courseStreak > 0) {
-      count = Math.max(count, user.courseStreak);
-    }
-    // Strict course streak: 0 if no course completed
-    return count;
-  }, [fullstackProgress, dashboardData, user?.courseStreak]);
+  const learningStreakCount = useMemo(
+    () => resolveCanonicalLearningStreak(dashboardData, user),
+    [dashboardData, user]
+  );
 
   const progressPercent = totalLessonsCount > 0
     ? Math.min(100, Math.round((completedLessonsCount / totalLessonsCount) * 100))
@@ -191,7 +210,7 @@ export const HomeScreen = ({ navigation }: any) => {
               >
                 <Text style={styles.headerStreakFire}>🔥</Text>
                 <Text style={styles.headerStreakText}>
-                  {courseStreakCount} {courseStreakCount === 1 ? 'Streak' : 'Streaks'}
+                  {learningStreakCount} {learningStreakCount === 1 ? 'Day' : 'Days'}
                 </Text>
               </TouchableOpacity>
 

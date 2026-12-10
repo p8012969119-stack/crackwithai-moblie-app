@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
+import { useAuth } from '../../store/AuthContext';
 import { certificateApi } from '../../api/certificateApi';
 import { fullstackApi } from '../../api/fullstackApi';
 import { Certificate } from '../../types';
@@ -24,6 +25,10 @@ import { getPublicCertificateUrl, getPublicCertificatePdfUrl } from '../../const
 const SANS_SERIF_FONT = Platform.OS === 'android' ? 'Roboto' : undefined;
 
 export const CertificatesScreen = ({ navigation, route }: any) => {
+  const { user, isRestoringSession } = useAuth();
+  const currentUid = user?._id || user?.id || null;
+  const recipientDisplayName = user?.fullName || user?.name || 'Learner';
+
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [selectedCert, setSelectedCert] = useState<Certificate | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -34,7 +39,22 @@ export const CertificatesScreen = ({ navigation, route }: any) => {
   const openedId = useRef<string>();
   const requestGeneration = useRef<number>(0);
 
+  useEffect(() => {
+    requestGeneration.current++;
+    setCertificates([]);
+    setSelectedCert(null);
+    setError(null);
+    openedId.current = undefined;
+  }, [currentUid]);
+
   const fetchCertificates = useCallback(async () => {
+    if (!currentUid || isRestoringSession) {
+      setCertificates([]);
+      setSelectedCert(null);
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     const generation = ++requestGeneration.current;
     try {
       setError(null);
@@ -64,7 +84,7 @@ export const CertificatesScreen = ({ navigation, route }: any) => {
             user: '',
             course: '',
             courseName: fsCert.courseName || 'Full Stack Web Development',
-            recipientName: fsCert.recipientName || 'Prakash',
+            recipientName: fsCert.recipientName || recipientDisplayName,
             certificateNumber: fsCert.certificateNumber || fsCert.verificationCode || fsCert.certificateId || 'CWA-FS-VERIFIED',
             issueDate: fsCert.issuedAt || new Date().toISOString(),
             verificationCode: fsCert.verificationCode || fsCert.certificateNumber || 'CWA-FS-VERIFIED',
@@ -91,7 +111,7 @@ export const CertificatesScreen = ({ navigation, route }: any) => {
                 user: '',
                 course: '',
                 courseName: courseTitle,
-                recipientName: 'Prakash',
+                recipientName: recipientDisplayName,
                 certificateNumber: `CWA-${codePrefix}-VERIFIED`,
                 issueDate: new Date().toISOString(),
                 verificationCode: `CWA-${codePrefix}-VERIFIED`,
@@ -127,21 +147,29 @@ export const CertificatesScreen = ({ navigation, route }: any) => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [requestedId]);
+  }, [requestedId, currentUid, isRestoringSession, recipientDisplayName]);
 
   useFocusEffect(
     useCallback(() => {
+      if (!currentUid || isRestoringSession) {
+        setCertificates([]);
+        setSelectedCert(null);
+        setLoading(false);
+        return () => {
+          requestGeneration.current++;
+        };
+      }
       setLoading(true);
       void fetchCertificates();
       return () => {
         requestGeneration.current++;
       };
-    }, [fetchCertificates])
+    }, [currentUid, isRestoringSession, fetchCertificates])
   );
 
   const handleShareCertificate = async (cert: Certificate) => {
     const title = typeof cert.course === 'object' ? cert.course.title : cert.courseName || 'CrackWithAI Course';
-    const student = cert.recipientName || cert.userName || 'Prakash';
+    const student = cert.recipientName || cert.userName || recipientDisplayName;
     const code = cert.verificationCode || cert.certificateNumber || cert._id;
     const publicUrl = getPublicCertificateUrl(code);
     const pdfUrl = getPublicCertificatePdfUrl(code);

@@ -104,13 +104,30 @@ export interface HtmlCourse {
   [key: string]: any;
 }
 
+export interface PendingLessonCompletion {
+  lessonId: string;
+  courseSlug: string;
+  code?: string;
+  failedAt: string;
+  attempts?: number;
+  retryable?: boolean;
+  lastError?: string;
+}
+
 export interface FullStackProgress {
   courseId: string;
+  userId?: string;
   completedLessonIds: string[];
+  completedLessonObjectIds?: string[];
   totalLessons: number;
   completedCount: number;
   percentage: number;
   lastLessonId?: string;
+  courseCompleted?: boolean;
+  confirmedAt?: string;
+  source?: 'server' | 'confirmed_cache' | 'none';
+  pendingLessonIds?: string[];
+  pendingCount?: number;
 }
 
 export interface SavedHtmlCode {

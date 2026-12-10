@@ -15,6 +15,7 @@ import { Icon } from '../../components/Icon';
 import { FULLSTACK_TRACKS } from '../../data/fullstackHtmlData';
 import { fullstackApi } from '../../api/fullstackApi';
 import { FullStackCourseProgress } from '../../types/fullstack';
+import { useAuth } from '../../store/AuthContext';
 
 const FONT_FAMILY_MEDIUM = Platform.OS === 'android' ? 'sans-serif-medium' : 'System';
 
@@ -72,22 +73,63 @@ const AI_TRACKS = [
 export const FullStackRoadmapScreen: React.FC = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
+  const { user, isRestoringSession } = useAuth();
+  const currentUid = user?._id || user?.id || null;
   const initialTab = route.params?.tab === 'ai' ? 'ai' : 'fullstack';
   const [activeTab, setActiveTab] = useState<'fullstack' | 'ai'>(initialTab);
   const [fullstackProgress, setFullstackProgress] = useState<FullStackCourseProgress | null>(null);
+  const [trackProgressMap, setTrackProgressMap] = useState<Record<string, { completedLessons: number; totalLessons: number; progressPercentage: number; isCompleted: boolean }>>({});
 
   useFocusEffect(
     useCallback(() => {
+      if (!currentUid || isRestoringSession) {
+        setFullstackProgress(null);
+        setTrackProgressMap({});
+        return;
+      }
+
       let isSubscribed = true;
-      fullstackApi.getFullStackProgress()
-        .then((res) => {
-          if (isSubscribed && res) setFullstackProgress(res);
-        })
-        .catch(() => null);
+      Promise.allSettled([
+        fullstackApi.getFullStackProgress(),
+        fullstackApi.getProgress('rest-api-architecture'),
+        fullstackApi.getProgress('authentication-jwt-security'),
+        fullstackApi.getProgress('fullstack-final-project'),
+      ]).then(([fsRes, restRes, authRes, capRes]) => {
+        if (!isSubscribed) return;
+        if (fsRes.status === 'fulfilled' && fsRes.value) {
+          setFullstackProgress(fsRes.value);
+        }
+        const map: Record<string, { completedLessons: number; totalLessons: number; progressPercentage: number; isCompleted: boolean }> = {};
+        if (restRes.status === 'fulfilled' && restRes.value) {
+          map['restapi'] = {
+            completedLessons: restRes.value.completedCount,
+            totalLessons: restRes.value.totalLessons,
+            progressPercentage: restRes.value.percentage,
+            isCompleted: restRes.value.totalLessons > 0 && restRes.value.completedCount >= restRes.value.totalLessons,
+          };
+        }
+        if (authRes.status === 'fulfilled' && authRes.value) {
+          map['auth'] = {
+            completedLessons: authRes.value.completedCount,
+            totalLessons: authRes.value.totalLessons,
+            progressPercentage: authRes.value.percentage,
+            isCompleted: authRes.value.totalLessons > 0 && authRes.value.completedCount >= authRes.value.totalLessons,
+          };
+        }
+        if (capRes.status === 'fulfilled' && capRes.value) {
+          map['capstone'] = {
+            completedLessons: capRes.value.completedCount,
+            totalLessons: capRes.value.totalLessons,
+            progressPercentage: capRes.value.percentage,
+            isCompleted: capRes.value.totalLessons > 0 && capRes.value.completedCount >= capRes.value.totalLessons,
+          };
+        }
+        setTrackProgressMap(map);
+      });
       return () => {
         isSubscribed = false;
       };
-    }, [])
+    }, [currentUid, isRestoringSession])
   );
 
   const handleOpenCourse = (techId: string) => {
@@ -174,9 +216,23 @@ export const FullStackRoadmapScreen: React.FC = () => {
             <View style={styles.coursesList}>
               {FULLSTACK_TRACKS.map((track, idx) => {
                 const logo = COURSE_LOGOS[track.id];
-                const modProg = fullstackProgress?.modules?.find(
-                  m => m.id?.toLowerCase() === track.id.toLowerCase() ||
-                       m.primaryCourseSlug?.toLowerCase().includes(track.id.toLowerCase())
+                const trackSlugHints: Record<string, string[]> = {
+                  html: ['html', 'html-from-beginner-to-practical'],
+                  css: ['css', 'css-modern-responsive-design'],
+                  javascript: ['javascript', 'javascript-modern-es6'],
+                  nodejs: ['nodejs', 'nodejs-server-runtime'],
+                  expressjs: ['expressjs', 'expressjs-backend-framework'],
+                  mongodb: ['mongodb', 'mongodb-database-mongoose'],
+                  restapi: ['restapi', 'rest-api', 'rest-api-architecture'],
+                  auth: ['auth', 'authentication', 'authentication-jwt-security'],
+                  capstone: ['capstone', 'finalproject', 'final-project', 'fullstack-final-project'],
+                };
+                const hints = trackSlugHints[track.id] || [track.id];
+                const perTrack = trackProgressMap[track.id];
+                const modProg = (perTrack && perTrack.totalLessons > 0 ? perTrack : null) || fullstackProgress?.modules?.find(
+                  m => hints.includes((m.id || '').toLowerCase()) ||
+                       hints.some(h => (m.primaryCourseSlug || '').toLowerCase() === h) ||
+                       hints.some(h => Array.isArray(m.courseSlugs) && m.courseSlugs.map(s => s.toLowerCase()).includes(h))
                 );
                 const isCompleted = Boolean(
                   modProg?.isCompleted ||

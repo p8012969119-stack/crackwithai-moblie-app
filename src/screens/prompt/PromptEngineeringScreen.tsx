@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -16,12 +16,12 @@ import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../store/AuthContext';
 import { storage } from '../../services/storage';
 import { fullstackApi } from '../../api/fullstackApi';
-import { certificateApi } from '../../api/certificateApi';
 import { Certificate } from '../../types';
 import { Icon } from '../../components/Icon';
 import { CertificateModal } from '../../components/CertificateModal';
 import { VectorCheckmark, CompletedBadge } from '../../components/VectorCheckmark';
 import { PROMPT_STAGES } from './promptCourseData';
+import { fetchCanonicalCertificate, mapServerCourseProgressToStageIds } from '../../utils/aiCourseSync';
 
 const FONT_FAMILY = Platform.OS === 'android' ? 'sans-serif' : 'System';
 const FONT_FAMILY_MEDIUM = Platform.OS === 'android' ? 'sans-serif-medium' : 'System';
@@ -68,73 +68,94 @@ export const PromptEngineeringScreen: React.FC = () => {
 
   const [completedStageIds, setCompletedStageIds] = useState<number[]>([]);
   const [activeStageId, setActiveStageId] = useState<number>(1);
+  const [progressVerified, setProgressVerified] = useState<boolean>(false);
   const [selectedModuleId, setSelectedModuleId] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [certificateModalVisible, setCertificateModalVisible] = useState<boolean>(false);
   const [earnedCertificate, setEarnedCertificate] = useState<Certificate | null>(null);
+  const [certificateError, setCertificateError] = useState<string | null>(null);
+  const [certificateLoading, setCertificateLoading] = useState<boolean>(false);
+  const [progressError, setProgressError] = useState<string | null>(null);
 
-  const storageKey = `@crackwithai_prompt_progress_${user?._id || 'guest'}`;
+  const currentUserId = user?._id || user?.id || null;
+  const storageKey = currentUserId ? `@crackwithai_prompt_progress_${currentUserId}` : null;
+  const activeUidRef = useRef<string | null>(currentUserId);
+  const requestGenerationRef = useRef<number>(0);
+
+  useEffect(() => {
+    activeUidRef.current = currentUserId;
+    requestGenerationRef.current += 1;
+    setCompletedStageIds([]);
+    setActiveStageId(1);
+    setProgressVerified(false);
+    setEarnedCertificate(null);
+    setCertificateModalVisible(false);
+    setCertificateError(null);
+    setProgressError(null);
+    setRefreshing(false);
+  }, [currentUserId]);
 
   const loadProgress = useCallback(async () => {
-    try {
-      let localList: number[] = [];
+    const expectedUid = currentUserId;
+    const generation = ++requestGenerationRef.current;
+    const isStale = () => activeUidRef.current !== expectedUid || requestGenerationRef.current !== generation;
 
-      // 1. Read user-specific prompt progress storage
-      const stored = await storage.getItem(storageKey);
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed.completedStageIds)) {
-            localList = parsed.completedStageIds;
-          }
-          if (parsed.activeStageId) {
-            setActiveStageId(parsed.activeStageId);
-          }
-        } catch {}
-      }
-
-      // 2. Read fast local storage from fullstackApi
-      const rawStoredLessons = await storage.getItem('@cwa_completed_lessons_prompt-engineering');
-      if (rawStoredLessons) {
-        try {
-          const parsedSlugs = JSON.parse(rawStoredLessons);
-          if (Array.isArray(parsedSlugs)) {
-            parsedSlugs.forEach((s: string) => {
-              const matched = PROMPT_STAGES.find(stg => stg.slug === s || String(stg.id) === s);
-              if (matched && !localList.includes(matched.id)) {
-                localList.push(matched.id);
-              }
-            });
-          }
-        } catch {}
-      }
-
-      // 3. Sync with backend progress
-      try {
-        const backendProgress = await fullstackApi.getProgress('prompt-engineering');
-        if (backendProgress?.completedLessonIds?.length) {
-          backendProgress.completedLessonIds.forEach((s: string) => {
-            const matched = PROMPT_STAGES.find(stg => stg.slug === s || String(stg.id) === s);
-            if (matched && !localList.includes(matched.id)) {
-              localList.push(matched.id);
-            }
-          });
-        }
-      } catch {}
-
-      const finalList = Array.from(new Set(localList));
-      setCompletedStageIds(finalList);
-
-      const nextUncompleted = PROMPT_STAGES.find(s => !finalList.includes(s.id));
-      if (nextUncompleted) {
-        setActiveStageId(nextUncompleted.id);
-      } else if (finalList.length >= 12) {
-        setActiveStageId(12);
-      }
-    } catch {} finally {
+    if (!expectedUid || !storageKey) {
+      setCompletedStageIds([]);
+      setActiveStageId(1);
+      setProgressVerified(false);
+      setProgressError(null);
       setRefreshing(false);
+      return;
     }
-  }, [storageKey]);
+
+    try {
+      const [backendProgress, backendCourse] = await Promise.all([
+        fullstackApi.getProgress('prompt-engineering'),
+        fullstackApi.getCourse('prompt-engineering').catch(() => null),
+      ]);
+      if (isStale()) return;
+
+      const mapped = mapServerCourseProgressToStageIds(backendCourse, backendProgress, PROMPT_STAGES.length);
+      if (!mapped.verified) {
+        setCompletedStageIds([]);
+        setActiveStageId(1);
+        setProgressVerified(false);
+        setProgressError(mapped.error || 'Unable to reach server to refresh Prompt Engineering progress.');
+        return;
+      }
+
+      const finalList = Array.from(new Set(mapped.stageIds));
+      const nextUncompleted = PROMPT_STAGES.find((s) => !finalList.includes(s.id));
+      const nextActiveStageId = nextUncompleted
+        ? nextUncompleted.id
+        : finalList.length >= PROMPT_STAGES.length
+          ? PROMPT_STAGES.length
+          : 1;
+
+      await storage.setItem(storageKey, JSON.stringify({
+        completedStageIds: finalList,
+        activeStageId: nextActiveStageId,
+        updatedAt: new Date().toISOString(),
+      }));
+      if (isStale()) return;
+
+      setCompletedStageIds(finalList);
+      setActiveStageId(nextActiveStageId);
+      setProgressVerified(true);
+      setProgressError(null);
+    } catch {
+      if (isStale()) return;
+      setCompletedStageIds([]);
+      setActiveStageId(1);
+      setProgressVerified(false);
+      setProgressError('Unable to reach server to refresh Prompt Engineering progress.');
+    } finally {
+      if (!isStale()) {
+        setRefreshing(false);
+      }
+    }
+  }, [currentUserId, storageKey]);
 
   useEffect(() => {
     loadProgress();
@@ -146,11 +167,22 @@ export const PromptEngineeringScreen: React.FC = () => {
     }, [loadProgress])
   );
 
-  const completedCount = completedStageIds.length;
+  const completedCount = progressVerified ? completedStageIds.length : 0;
   const totalStages = PROMPT_STAGES.length;
-  const isAllCompleted = completedCount >= totalStages;
+  const isAllCompleted = progressVerified && completedCount >= totalStages;
 
   const handleOpenStage = (stageId: number) => {
+    if (!progressVerified && stageId > 1) {
+      Alert.alert(
+        'Progress Unverified',
+        'Could not verify completed lessons from the server. Tap Retry first.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Retry', onPress: () => void loadProgress() },
+        ]
+      );
+      return;
+    }
     const isUnlocked = stageId === 1 || completedStageIds.includes(stageId - 1) || completedStageIds.includes(stageId);
     if (!isUnlocked) {
       Alert.alert(
@@ -167,67 +199,37 @@ export const PromptEngineeringScreen: React.FC = () => {
   };
 
   const handleViewCertificate = async () => {
+    const expectedUid = currentUserId;
+    if (!expectedUid) return;
     if (earnedCertificate) {
       setCertificateModalVisible(true);
       return;
     }
 
+    setCertificateLoading(true);
+    setCertificateError(null);
     try {
-      const courseCert = await fullstackApi.getCertificate('prompt-engineering');
-      if (courseCert) {
-        const certData: Certificate = {
-          _id: courseCert.id || `cert-prompt-${Date.now()}`,
-          user: user?._id || 'guest',
-          course: 'prompt-engineering',
-          certificateId: courseCert.verificationId || courseCert.id,
-          certificateNumber: courseCert.verificationId || courseCert.id,
-          verificationCode: courseCert.verificationId || courseCert.id,
-          recipientName: courseCert.studentName || user?.fullName || user?.name || 'AI Prompt Engineer',
-          userName: courseCert.studentName || user?.fullName || user?.name || 'AI Prompt Engineer',
-          courseName: courseCert.courseTitle || 'Prompt Engineering Mastery',
-          issueDate: courseCert.completedDate || new Date().toISOString(),
-          issuedAt: courseCert.completedDate || new Date().toISOString(),
-          percentage: 100,
-          status: 'active',
-        };
-        setEarnedCertificate(certData);
-        setCertificateModalVisible(true);
-        return;
-      }
-    } catch {}
-
-    try {
-      const myCerts = await certificateApi.getMyCertificates();
-      const promptCert = myCerts?.data?.find(
-        (c: any) =>
-          c.courseName?.toLowerCase().includes('prompt') ||
-          c.course?.title?.toLowerCase().includes('prompt')
+      const certData = await fetchCanonicalCertificate(
+        'prompt-engineering',
+        'Prompt Engineering Mastery',
+        user?.fullName || user?.name
       );
-      if (promptCert) {
-        setEarnedCertificate(promptCert);
-        setCertificateModalVisible(true);
-        return;
+      if (activeUidRef.current !== expectedUid) return;
+      setEarnedCertificate(certData);
+      setCertificateModalVisible(true);
+    } catch (err: any) {
+      if (activeUidRef.current !== expectedUid) return;
+      const msg = err?.message || 'Unable to load certificate from server. Please check your connection and retry.';
+      setCertificateError(msg);
+      Alert.alert('Certificate Unavailable', msg, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Retry', onPress: () => void handleViewCertificate() },
+      ]);
+    } finally {
+      if (activeUidRef.current === expectedUid) {
+        setCertificateLoading(false);
       }
-    } catch {}
-
-    const certNumber = `CWA-PROMPT-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
-    const certData: Certificate = {
-      _id: `cert-prompt-${Date.now()}`,
-      user: user?._id || 'guest',
-      course: 'prompt-engineering',
-      certificateId: certNumber,
-      certificateNumber: certNumber,
-      verificationCode: certNumber,
-      recipientName: user?.fullName || user?.name || 'AI Prompt Engineer',
-      userName: user?.fullName || user?.name || 'AI Prompt Engineer',
-      courseName: 'Prompt Engineering Mastery',
-      issueDate: new Date().toISOString(),
-      issuedAt: new Date().toISOString(),
-      percentage: 100,
-      status: 'active',
-    };
-    setEarnedCertificate(certData);
-    setCertificateModalVisible(true);
+    }
   };
 
   const selectedModule = MODULE_CARDS.find((m) => m.id === selectedModuleId);
@@ -282,12 +284,32 @@ export const PromptEngineeringScreen: React.FC = () => {
                   </View>
                 </View>
                 <TouchableOpacity
-                  style={styles.heroCertBtn}
+                  style={[styles.heroCertBtn, certificateLoading && { opacity: 0.7 }]}
                   activeOpacity={0.85}
+                  disabled={certificateLoading}
                   onPress={handleViewCertificate}
                 >
                   <Icon name="award" size={18} color="#FFFFFF" />
-                  <Text style={styles.heroCertBtnText}>View Official Certificate 🎉</Text>
+                  <Text style={styles.heroCertBtnText}>
+                    {certificateLoading ? 'Loading Certificate...' : 'View Official Certificate 🎉'}
+                  </Text>
+                </TouchableOpacity>
+                {certificateError && (
+                  <View style={styles.inlineErrorBanner}>
+                    <Text style={styles.inlineErrorText}>{certificateError}</Text>
+                    <TouchableOpacity onPress={handleViewCertificate}>
+                      <Text style={styles.inlineRetryText}>Retry</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            )}
+
+            {progressError && (
+              <View style={styles.inlineErrorBanner}>
+                <Text style={styles.inlineErrorText}>{progressError}</Text>
+                <TouchableOpacity onPress={() => void loadProgress()}>
+                  <Text style={styles.inlineRetryText}>Retry</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -297,7 +319,9 @@ export const PromptEngineeringScreen: React.FC = () => {
               <Text style={styles.sectionHeaderTitle}>Prompt Modules</Text>
               <View style={styles.overallProgressPill}>
                 <Text style={styles.overallProgressPillText}>
-                  {completedCount}/{totalStages} Done ({Math.min(100, Math.round((completedCount / totalStages) * 100))}%)
+                  {progressVerified
+                    ? `${completedCount}/${totalStages} Done (${Math.min(100, Math.round((completedCount / totalStages) * 100))}%)`
+                    : 'Status unverified'}
                 </Text>
               </View>
             </View>
@@ -305,8 +329,10 @@ export const PromptEngineeringScreen: React.FC = () => {
             {/* COMPACT CLEAN MODULE CARDS */}
             <View style={styles.modulesStack}>
               {MODULE_CARDS.map((mod) => {
-                const modCompleted = completedStageIds.filter(id => mod.stageIds.includes(id)).length;
-                const isModDone = modCompleted >= mod.stageIds.length;
+                const modCompleted = progressVerified
+                  ? completedStageIds.filter(id => mod.stageIds.includes(id)).length
+                  : 0;
+                const isModDone = progressVerified && modCompleted >= mod.stageIds.length;
 
                 return (
                   <TouchableOpacity
@@ -333,7 +359,9 @@ export const PromptEngineeringScreen: React.FC = () => {
                         <Text style={styles.courseSubtext}>{mod.shortDesc}</Text>
                         <View style={styles.progressRow}>
                           <Text style={styles.modProgressText}>
-                            {modCompleted} of {mod.lessonCount} lessons completed
+                            {progressVerified
+                              ? `${modCompleted} of ${mod.lessonCount} lessons completed`
+                              : `0–${mod.lessonCount} lessons · Status unverified`}
                           </Text>
                           {isModDone && (
                             <VectorCheckmark size={13} color="#059669" strokeWidth={2.4} />
@@ -375,9 +403,11 @@ export const PromptEngineeringScreen: React.FC = () => {
 
             <View style={styles.lessonsStack}>
               {moduleLessons.map((stg) => {
-                const isCompleted = completedStageIds.includes(stg.id);
-                const isUnlocked = stg.id === 1 || completedStageIds.includes(stg.id - 1) || isCompleted;
-                const isActive = activeStageId === stg.id && isUnlocked;
+                const isCompleted = progressVerified && completedStageIds.includes(stg.id);
+                const isUnlocked = progressVerified
+                  ? (stg.id === 1 || completedStageIds.includes(stg.id - 1) || isCompleted)
+                  : stg.id === 1;
+                const isActive = progressVerified && activeStageId === stg.id && isUnlocked;
                 const stageNumFormatted = stg.id < 10 ? `0${stg.id}` : `${stg.id}`;
 
                 return (
@@ -430,7 +460,13 @@ export const PromptEngineeringScreen: React.FC = () => {
                                 !isUnlocked && { color: '#64748B' }
                               ]}
                             >
-                              {!isUnlocked ? `Locked 🔒 (Finish L${stg.id - 1})` : isActive ? 'In Progress ⚡' : 'Start Lesson ▶'}
+                              {!progressVerified
+                                ? (stg.id === 1 ? 'Start Lesson ▶ (Unverified)' : 'Status Unverified')
+                                : !isUnlocked
+                                  ? `Locked 🔒 (Finish L${stg.id - 1})`
+                                  : isActive
+                                    ? 'In Progress ⚡'
+                                    : 'Start Lesson ▶'}
                             </Text>
                           )}
                         </View>
@@ -780,5 +816,29 @@ const styles = StyleSheet.create({
     color: '#7C3AED',
     marginTop: 6,
     fontWeight: '700',
+  },
+  inlineErrorBanner: {
+    marginTop: 10,
+    backgroundColor: '#FEE2E2',
+    borderRadius: 12,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  inlineErrorText: {
+    fontFamily: FONT_FAMILY_MEDIUM,
+    fontSize: 12.5,
+    color: '#991B1B',
+    flex: 1,
+    fontWeight: '600',
+  },
+  inlineRetryText: {
+    fontFamily: FONT_FAMILY_MEDIUM,
+    fontSize: 12.5,
+    color: '#991B1B',
+    fontWeight: '800',
+    textDecorationLine: 'underline',
   },
 });

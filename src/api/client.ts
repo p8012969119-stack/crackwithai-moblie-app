@@ -1,6 +1,6 @@
 import axios, { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { Platform } from 'react-native';
-import { CONFIG, getDevApiBaseUrl, getAlternateApiBaseUrl, setDynamicApiBaseUrl, CANDIDATE_URLS } from '../constants/config';
+import { CONFIG, getOptionalApiBaseUrl } from '../constants/config';
 import { storage } from '../services/storage';
 
 type UnauthorizedCallback = () => void;
@@ -18,7 +18,7 @@ export const setUnauthorizedListener = (listener: UnauthorizedCallback | null) =
 };
 
 export const apiClient: AxiosInstance = axios.create({
-  baseURL: CONFIG.API_BASE_URL,
+  baseURL: getOptionalApiBaseUrl() || undefined,
   timeout: CONFIG.TIMEOUT,
   headers: {
     'Content-Type': 'application/json',
@@ -53,56 +53,7 @@ apiClient.interceptors.response.use(
   async (error) => {
     if (axios.isCancel(error)) return Promise.reject(error);
 
-    // Automatic transparent failover on alternate network hosts (e.g. Localhost -> LAN IP -> Tunnel)
-    const config = error.config as (InternalAxiosRequestConfig & { _retryAttempted?: boolean }) | undefined;
-    const isNetworkOrProxyFailure = !error.response ||
-      error.code === 'ERR_NETWORK' ||
-      error.code === 'ECONNABORTED' ||
-      error.code === 'ETIMEDOUT' ||
-      error.response.status === 502 ||
-      error.response.status === 503 ||
-      error.response.status === 504;
-
-    if (config && !config._retryAttempted && isNetworkOrProxyFailure) {
-      config._retryAttempted = true;
-      const currentBase = (config.baseURL || CONFIG.API_BASE_URL || '').replace(/\/+$/, '');
-      const candidates = CANDIDATE_URLS.map(u => u.replace(/\/+$/, '')).filter(u => u && u !== currentBase);
-
-      try {
-        const { signal, ...cleanConfig } = config;
-        const racePromises = candidates.map(async (altBase) => {
-          const attemptConfig: InternalAxiosRequestConfig = {
-            ...(cleanConfig as InternalAxiosRequestConfig),
-            baseURL: altBase,
-            timeout: 3000,
-          };
-          try {
-            const res = await axios(attemptConfig);
-            if (res.status >= 200 && res.status < 500) {
-              return { res, altBase, error: null };
-            }
-            throw new Error(`Proxy error HTTP ${res.status}`);
-          } catch (altError: any) {
-            // Valid HTTP responses from backend (400, 401, 404, etc.) mean the endpoint is live
-            if (altError?.response && altError.response.status < 500) {
-              return { res: null, altBase, error: altError };
-            }
-            throw altError;
-          }
-        });
-
-        const winner = await Promise.any(racePromises);
-        if (winner.res) {
-          setDynamicApiBaseUrl(winner.altBase);
-          return winner.res;
-        } else if (winner.error) {
-          setDynamicApiBaseUrl(winner.altBase);
-          error = winner.error;
-        }
-      } catch (_) {
-        // Parallel failover exhausted; proceed to default error formatting
-      }
-    }
+    // Production uses only the configured Render API; no tunnel or local failover.
     if (error.response?.status === 401) {
       const isAuthEndpoint = error.config?.url?.includes('/auth/');
       if (!isAuthEndpoint) {

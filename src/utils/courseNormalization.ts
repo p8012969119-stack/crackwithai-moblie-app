@@ -5,6 +5,45 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const CACHE_PREFIX = '@cwa_course_cache_';
 const memoryCache = new Map<string, HtmlCourse>();
 
+export const CANONICAL_OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
+
+export function isCanonicalObjectId(id: string | null | undefined): boolean {
+  return Boolean(id && CANONICAL_OBJECT_ID_REGEX.test(String(id).trim()));
+}
+
+/**
+ * Resolves a stage number (1-based across the ordered course curriculum) to its
+ * canonical backend MongoDB ObjectId and slug. Never falls back to numeric stageId.
+ */
+export function resolveCanonicalStageLesson(
+  course: HtmlCourse | null | undefined,
+  stageId: number
+): { lessonId: string; slug?: string } | null {
+  if (!course || !Array.isArray(course.modules) || stageId < 1) {
+    return null;
+  }
+
+  const orderedLessons = course.modules
+    .slice()
+    .sort((a, b) => (a.order || 0) - (b.order || 0))
+    .flatMap((m) => (m.lessons || []).slice().sort((a, b) => (a.order || 0) - (b.order || 0)));
+
+  if (orderedLessons.length === 0) {
+    return null;
+  }
+
+  const matched = orderedLessons[stageId - 1] || null;
+  const rawId = matched?._id ? String(matched._id).trim() : '';
+  if (!isCanonicalObjectId(rawId)) {
+    return null;
+  }
+
+  return {
+    lessonId: rawId,
+    ...(matched?.slug ? { slug: String(matched.slug) } : {}),
+  };
+}
+
 /**
  * Normalizes course data and strips any duplicate modules or duplicate lessons.
  * Ensures consistent IDs, order numbers, and total counters for fast 60fps rendering.
@@ -100,7 +139,7 @@ export function normalizeCourse(rawCourse: any): HtmlCourse {
         moduleId: modId,
         moduleTitle: modTitle,
         courseId: rawCourse._id || rawCourse.id || rawCourse.slug || '',
-        completed: Boolean(rawLesson.isCompleted || rawLesson.completed),
+        completed: false,
       });
     }
 
@@ -136,9 +175,40 @@ export function normalizeCourse(rawCourse: any): HtmlCourse {
     duration: rawCourse.duration || 120,
     modules: cleanModules,
     totalLessons: totalLessons > 0 ? totalLessons : (rawCourse.totalLessons || 0),
-    completedLessons: rawCourse.completedLessons || 0,
-    progressPercentage: rawCourse.progressPercentage || 0,
+    completedLessons: 0,
+    progressPercentage: 0,
   };
+}
+
+/**
+ * Clears in-memory course structure cache (e.g., on logout or user switch).
+ */
+export function clearCourseMemoryCache(): void {
+  memoryCache.clear();
+}
+
+/**
+ * Reads previously fetched backend course structure from AsyncStorage (offline fallback only).
+ */
+export async function getCachedCourse(techId: string): Promise<HtmlCourse | null> {
+  const key = (techId || 'html').toLowerCase().trim();
+  const inMem = memoryCache.get(key);
+  if (inMem) {
+    return inMem;
+  }
+  try {
+    const raw = await AsyncStorage.getItem(`${CACHE_PREFIX}${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.modules) && parsed.modules.length > 0) {
+      const normalized = normalizeCourse(parsed);
+      memoryCache.set(key, normalized);
+      return normalized;
+    }
+  } catch {
+    // ignore corrupted cache
+  }
+  return null;
 }
 
 /**
@@ -178,4 +248,24 @@ export function preloadAllCourses(): void {
   for (const tech of techList) {
     getFastCourse(tech);
   }
+}
+
+/**
+ * Resolves the canonical server-backed daily learning streak consistently across Web and Mobile.
+ */
+export function resolveCanonicalLearningStreak(dashboardData: any, user: any): number {
+  const candidates = [
+    dashboardData?.user?.learningStreak,
+    dashboardData?.user?.streak,
+    dashboardData?.learningStreak,
+    dashboardData?.streak,
+    user?.learningStreak,
+    user?.streak,
+  ];
+  for (const candidate of candidates) {
+    if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= 0) {
+      return candidate;
+    }
+  }
+  return 0;
 }

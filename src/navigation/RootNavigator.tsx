@@ -43,15 +43,28 @@ import { ContextStageDetailScreen } from '../screens/context/ContextStageDetailS
 import { AIAutomationScreen } from '../screens/automation/AIAutomationScreen';
 import { AIAutomationStageDetailScreen } from '../screens/automation/AIAutomationStageDetailScreen';
 import { NotificationsScreen } from '../screens/notifications/NotificationsScreen';
+import { SubscriptionPaywallScreen } from '../screens/subscription/SubscriptionPaywallScreen';
 
 type RootStackParams = ParamListBase;
 const Stack = createNativeStackNavigator<RootStackParams>();
 
 export const RootNavigator = () => {
-  const { isAuthenticated, isRestoringSession, sessionError, retrySession, logout } = useAuth();
+  const {
+    isAuthenticated,
+    isRestoringSession,
+    isCheckingSubscription,
+    hasActiveSubscription,
+    sessionError,
+    retrySession,
+    logout,
+  } = useAuth();
 
   if (isRestoringSession) {
     return <LoadingView message="Verifying session..." fullScreen />;
+  }
+
+  if (isAuthenticated && isCheckingSubscription) {
+    return <LoadingView message="Checking your subscription..." fullScreen />;
   }
 
   if (sessionError) {
@@ -81,6 +94,11 @@ export const RootNavigator = () => {
           <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
           <Stack.Screen name="OtpVerification" component={OtpVerificationScreen} />
           <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
+        </Stack.Group>
+      ) : !hasActiveSubscription ? (
+        // Subscription Gate: First-time / unpaid users see the 3-card plan popup immediately after login
+        <Stack.Group>
+          <Stack.Screen name="SubscriptionPaywall" component={SubscriptionPaywallScreen} />
         </Stack.Group>
       ) : (
         // App Main Stack
