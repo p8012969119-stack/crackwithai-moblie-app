@@ -32,6 +32,7 @@ export interface User {
 export interface AuthResponseData {
   token: string;
   user: User;
+  subscriptionStatus?: SubscriptionStatus;
 }
 
 export interface ApiResponse<T = any> {

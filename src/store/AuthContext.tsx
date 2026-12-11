@@ -216,7 +216,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     try {
       const response = await authApi.login({ email, password: pass });
       if (response.success && response.data) {
-        const { token: jwtToken, user: userData } = response.data;
+        const { token: jwtToken, user: userData, subscriptionStatus: inlineSub } = response.data;
         if (!jwtToken || !userData?._id) throw new Error('Login did not return a valid session. Please try again.');
         // Clear any in-memory course caches before switching user session
         clearCourseMemoryCache();
@@ -227,15 +227,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           storage.removeSubscriptionStatus(),
         ]);
 
-        // Check subscription status BEFORE switching RootNavigator away from Auth stack
-        // so first-time unpaid users land directly on the 3-card Subscription Popup without flashing Dashboard.
-        try {
-          const liveSub = await subscriptionApi.getSubscriptionStatus();
-          await persistSubscriptionStatus(userData._id, liveSub);
-        } catch {
-          const fallbackActive = Boolean((userData as any).isPremium);
-          setSubscriptionStatus(null);
-          setHasActiveSubscription(fallbackActive);
+        // Use inline subscription status from login response when provided to eliminate a second HTTP roundtrip.
+        if (inlineSub) {
+          await persistSubscriptionStatus(userData._id, inlineSub);
+        } else {
+          try {
+            const liveSub = await subscriptionApi.getSubscriptionStatus();
+            await persistSubscriptionStatus(userData._id, liveSub);
+          } catch {
+            const fallbackActive = Boolean((userData as any).isPremium);
+            setSubscriptionStatus(null);
+            setHasActiveSubscription(fallbackActive);
+          }
         }
 
         setToken(jwtToken);
