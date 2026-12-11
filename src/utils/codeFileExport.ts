@@ -57,3 +57,37 @@ export async function downloadCodeFile(params: {
     locationLabel: 'Shared via system sheet',
   };
 }
+
+export async function downloadImageAsset(params: {
+  imageUrl: string;
+  fileName?: string;
+  mimeType?: string;
+}): Promise<DownloadCodeResult> {
+  const safeName = sanitizeFileName(params.fileName || `crackwithai_${Date.now()}.jpg`, 'jpg');
+  const mimeType = params.mimeType || 'image/jpeg';
+  const fileDownloadModule = NativeModules?.FileDownload;
+
+  if (Platform.OS === 'android' && fileDownloadModule?.saveImageToDownloads) {
+    const res = await fileDownloadModule.saveImageToDownloads(params.imageUrl, safeName, mimeType);
+    if (res?.success) {
+      return {
+        savedToDevice: true,
+        fileName: res.fileName || safeName,
+        locationLabel: res.path || `Pictures/CrackWithAI/${safeName}`,
+        uri: res.uri,
+      };
+    }
+  }
+
+  await Share.share({
+    title: safeName,
+    url: params.imageUrl,
+    message: params.imageUrl,
+  });
+
+  return {
+    savedToDevice: false,
+    fileName: safeName,
+    locationLabel: 'Shared via system sheet',
+  };
+}
