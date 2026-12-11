@@ -92,15 +92,6 @@ const buildJsSandboxHtml = (code: string) => {
 </html>`;
 };
 
-const renderInitialResult = (spec: CodeLanguageSpec): GeneratedCodeState => ({
-  code: spec.starterCode,
-  output: spec.starterOutput,
-  explanation: spec.starterExplanation,
-  fileName: spec.starterFileName,
-  language: spec.name,
-  isStarter: true,
-});
-
 export const AICodeGeneratorScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
   const scrollViewRef = useRef<ScrollView>(null);
@@ -117,7 +108,7 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
   const [liveJsOutput, setLiveJsOutput] = useState<string | null>(null);
   const [previewTab, setPreviewTab] = useState<'preview' | 'notes'>('preview');
 
-  const [result, setResult] = useState<GeneratedCodeState>(() => renderInitialResult(CODE_LANGUAGES[0]));
+  const [result, setResult] = useState<GeneratedCodeState | null>(null);
 
   const { isListening, toggleListening, stopListening } = useSpeechToText({
     getCurrentText: () => prompt,
@@ -150,20 +141,17 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
   }, [languageModalVisible, previewModalVisible]);
 
   const activeLangSpec = useMemo(
-    () => getCodeLanguageSpec(result.language || selectedLang.name),
-    [result.language, selectedLang.name],
+    () => getCodeLanguageSpec(result?.language || selectedLang.name),
+    [result?.language, selectedLang.name],
   );
 
-  const codeLines = useMemo(() => String(result.code || '').split(/\r?\n/), [result.code]);
+  const codeLines = useMemo(() => (result?.code ? String(result.code).split(/\r?\n/) : []), [result?.code]);
 
   const handleSelectLanguage = (spec: CodeLanguageSpec) => {
     setSelectedLang(spec);
     setLanguageModalVisible(false);
     setDownloadNotice(null);
     setLiveJsOutput(null);
-    if (result.isStarter) {
-      setResult(renderInitialResult(spec));
-    }
   };
 
   const handleGenerateCode = async () => {
@@ -205,13 +193,14 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
   };
 
   const handleCopyCode = () => {
+    if (!result?.code) return;
     copyToClipboard(result.code, 'Code');
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 1800);
   };
 
   const handleDownload = async () => {
-    if (!result.code?.trim() || downloading) return;
+    if (!result?.code?.trim() || downloading) return;
     setDownloading(true);
     try {
       const saved = await downloadCodeFile({
@@ -257,7 +246,7 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
     setPrompt('');
     setDownloadNotice(null);
     setLiveJsOutput(null);
-    setResult(renderInitialResult(selectedLang));
+    setResult(null);
   };
 
   return (
@@ -405,17 +394,22 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
             )}
           </TouchableOpacity>
 
-          {/* GENERATED CODE CARD */}
+          {/* GENERATED CODE CARD (shown only after Generate Code is clicked) */}
+          {generating && !result && (
+            <View style={styles.generatingCard}>
+              <ActivityIndicator size="small" color="#6D28D9" />
+              <Text style={styles.generatingCardText}>
+                Writing clean {selectedLang.name} code...
+              </Text>
+            </View>
+          )}
+
+          {result && (
           <View style={styles.outputCard}>
             <View style={styles.outputHeaderRow}>
               <View style={styles.outputHeaderLeft}>
                 <Text style={styles.codeBracketIcon}>{'</>'}</Text>
                 <Text style={styles.outputTitle}>Generated Code</Text>
-                <View style={styles.fileChip}>
-                  <Text style={styles.fileChipText} numberOfLines={1}>
-                    {result.fileName}
-                  </Text>
-                </View>
               </View>
 
               <View style={[styles.readyPill, generating && styles.readyPillBusy]}>
@@ -423,20 +417,27 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
                   <Text style={styles.readyCheckMark}>{generating ? '•' : '✓'}</Text>
                 </View>
                 <Text style={[styles.readyText, generating && styles.readyTextBusy]}>
-                  {generating ? 'Working' : 'Ready!'}
+                  {generating ? 'Updating' : 'Ready!'}
                 </Text>
               </View>
             </View>
 
             {/* DARK SYNTAX-HIGHLIGHTED IDE VIEWER */}
             <View style={styles.codeEditorShell}>
-              <TouchableOpacity
-                style={[styles.copyPill, copiedCode && styles.copyPillDone]}
-                onPress={handleCopyCode}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.copyPillText}>{copiedCode ? '✓ Copied' : '⧉ Copy'}</Text>
-              </TouchableOpacity>
+              <View style={styles.codeEditorTopBar}>
+                <View style={styles.fileChipDark}>
+                  <Text style={styles.fileChipDarkText} numberOfLines={1}>
+                    {result.fileName}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={[styles.copyPill, copiedCode && styles.copyPillDone]}
+                  onPress={handleCopyCode}
+                  activeOpacity={0.8}
+                >
+                  <Text style={styles.copyPillText}>{copiedCode ? '✓ Copied' : '⧉ Copy'}</Text>
+                </TouchableOpacity>
+              </View>
 
               <ScrollView
                 horizontal
@@ -514,6 +515,7 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
               </TouchableOpacity>
             </View>
           </View>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -574,11 +576,12 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
 
       {/* INTERACTIVE OUTPUT & LIVE PREVIEW MODAL */}
       <Modal
-        visible={previewModalVisible}
+        visible={previewModalVisible && Boolean(result)}
         animationType="slide"
         transparent={false}
         onRequestClose={() => setPreviewModalVisible(false)}
       >
+        {result ? (
         <SafeAreaView style={styles.previewScreen} edges={['top', 'bottom']}>
           <View style={styles.previewHeader}>
             <View style={styles.previewTitleRow}>
@@ -713,6 +716,7 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
             </TouchableOpacity>
           </View>
         </SafeAreaView>
+        ) : null}
       </Modal>
     </SafeAreaView>
   );
@@ -772,7 +776,8 @@ const styles = StyleSheet.create({
 
   // HERO BANNER CARD
   heroCard: {
-    height: 156,
+    minHeight: 146,
+    paddingVertical: 16,
     borderRadius: 22,
     backgroundColor: '#ECE4FF',
     overflow: 'hidden',
@@ -787,8 +792,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   heroArtwork: {
-    ...StyleSheet.absoluteFillObject,
-    width: '100%',
+    position: 'absolute',
+    right: -8,
+    top: 0,
+    bottom: 0,
+    width: '62%',
     height: '100%',
   },
   heroLeftOverlay: {
@@ -796,17 +804,17 @@ const styles = StyleSheet.create({
     left: 0,
     top: 0,
     bottom: 0,
-    width: '56%',
-    backgroundColor: 'rgba(241, 235, 255, 0.72)',
+    width: '54%',
+    backgroundColor: 'rgba(241, 235, 255, 0.85)',
   },
   heroContent: {
-    paddingHorizontal: 18,
-    maxWidth: '64%',
+    paddingHorizontal: 16,
+    maxWidth: '58%',
   },
   heroTitle: {
-    fontSize: 25,
+    fontSize: 21,
     fontWeight: '900',
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
   },
   heroTitleDark: {
     color: '#111827',
@@ -815,19 +823,35 @@ const styles = StyleSheet.create({
     color: '#6D28D9',
   },
   heroSubtitle: {
-    marginTop: 6,
-    fontSize: 13,
-    lineHeight: 19,
+    marginTop: 5,
+    fontSize: 12,
+    lineHeight: 17,
     color: '#4B5563',
     fontWeight: '500',
   },
   heroAccentLine: {
-    marginTop: 12,
-    width: 96,
+    marginTop: 10,
+    width: 84,
     height: 3.5,
     borderRadius: 99,
     backgroundColor: '#7C3AED',
     transform: [{ rotate: '-2.5deg' }],
+  },
+  generatingCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    paddingVertical: 18,
+    borderWidth: 1,
+    borderColor: '#E7E1F6',
+  },
+  generatingCardText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#5B21B6',
   },
 
   // LANGUAGE SELECTOR
@@ -1135,16 +1159,33 @@ const styles = StyleSheet.create({
   codeEditorShell: {
     backgroundColor: '#131926',
     borderRadius: 16,
-    paddingVertical: 14,
+    paddingTop: 10,
+    paddingBottom: 14,
     paddingHorizontal: 12,
     minHeight: 150,
-    position: 'relative',
+  },
+  codeEditorTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(148, 163, 184, 0.14)',
+  },
+  fileChipDark: {
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 7,
+    maxWidth: '68%',
+  },
+  fileChipDarkText: {
+    fontSize: 11.5,
+    color: '#CBD5E1',
+    fontWeight: '600',
   },
   copyPill: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    zIndex: 10,
     backgroundColor: '#1F2937',
     borderWidth: 1,
     borderColor: '#374151',
@@ -1162,7 +1203,7 @@ const styles = StyleSheet.create({
     color: '#F8FAFC',
   },
   codeScrollHorizontal: {
-    paddingRight: 72,
+    paddingRight: 16,
   },
   codeLinesColumn: {
     gap: 2,
