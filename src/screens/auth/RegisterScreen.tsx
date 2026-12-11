@@ -12,12 +12,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { authApi } from '../../api/authApi';
+import { useAuth } from '../../store/AuthContext';
 import { Button } from '../../components/Button';
 import { AnimatedEyeToggle } from '../../components/AnimatedAuthIcons';
 
 const gradient = ['#EEE7FC', '#F0E9FC', '#F2ECFD', '#F4EFFD', '#F6F2FD', '#F8F5FE', '#FAF8FE', '#FCFAFF', '#FDFCFF', '#FFFFFF'];
 
 export const RegisterScreen = ({ navigation }: any) => {
+  const { login } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -74,7 +76,18 @@ export const RegisterScreen = ({ navigation }: any) => {
 
     try {
       setLoading(true);
-      await authApi.register({ name: trimmedName, email: cleanEmail, password });
+      const res = await authApi.register({ name: trimmedName, email: cleanEmail, password });
+      const regData = res?.data as ({ autoVerified?: boolean; isVerified?: boolean } | undefined);
+
+      if (regData?.autoVerified || regData?.isVerified) {
+        try {
+          await login(cleanEmail, password);
+          return;
+        } catch {
+          navigation.navigate('Login');
+          return;
+        }
+      }
 
       navigation.navigate('OtpVerification', {
         email: cleanEmail,

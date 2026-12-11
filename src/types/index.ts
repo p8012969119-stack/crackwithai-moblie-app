@@ -42,6 +42,8 @@ export interface ApiResponse<T = any> {
   code?: string;
   requiresVerification?: boolean;
   email?: string;
+  mailSent?: boolean;
+  fallbackOtpAvailable?: boolean;
 }
 
 export interface Course {

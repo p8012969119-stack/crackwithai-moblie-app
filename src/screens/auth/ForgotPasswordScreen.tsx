@@ -40,8 +40,12 @@ export const ForgotPasswordScreen = ({ navigation }: any) => {
 
     try {
       setLoading(true);
-      await authApi.forgotPassword(cleanEmail);
-      navigation.navigate('OtpVerification', { email: cleanEmail, fromForgot: true });
+      const res = await authApi.forgotPassword(cleanEmail);
+      navigation.navigate('OtpVerification', {
+        email: cleanEmail,
+        fromForgot: true,
+        infoMessage: res?.mailSent === false ? res?.message : undefined,
+      });
     } catch (err: any) {
       if (err?.message?.toLowerCase().includes('not found')) {
         setErrorMessage('No account found with this email. Please check your email or tap Create Account below.');

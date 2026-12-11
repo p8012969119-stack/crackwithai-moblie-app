@@ -42,14 +42,24 @@ export const authApi = {
   sendOTP: async (email: string): Promise<ApiResponse<any>> => {
     await probeFastestApiUrl().catch(() => {});
     const response = await apiClient.post<ApiResponse<any>>('/auth/send-otp', { email }, {
-      timeout: 25000,
+      timeout: 15000,
     });
     return response.data;
   },
 
-  verifyOTP: async (email: string, otp: string): Promise<ApiResponse<any>> => {
+  verifyOTP: async (
+    email: string,
+    otp: string,
+    purpose: 'verify-email' | 'reset-password' = 'verify-email',
+    consume: boolean = true,
+  ): Promise<ApiResponse<any>> => {
     await probeFastestApiUrl().catch(() => {});
-    const response = await apiClient.post<ApiResponse<any>>('/auth/verify-otp', { email, otp }, {
+    const response = await apiClient.post<ApiResponse<any>>('/auth/verify-otp', {
+      email,
+      otp,
+      purpose,
+      consume,
+    }, {
       timeout: 15000,
     });
     return response.data;
@@ -58,21 +68,17 @@ export const authApi = {
   forgotPassword: async (email: string): Promise<ApiResponse<any>> => {
     await probeFastestApiUrl().catch(() => {});
     const response = await apiClient.post<ApiResponse<any>>('/auth/forgot-password', { email }, {
-      timeout: 25000,
+      timeout: 15000,
     });
     return response.data;
   },
 
   resetPassword: async (payload: { email: string; otp: string; password: string }): Promise<ApiResponse<null>> => {
     await probeFastestApiUrl().catch(() => {});
-    try {
-      const response = await apiClient.post<ApiResponse<null>>('/auth/reset-password', payload, {
-        timeout: 20000,
-      });
-      return response.data;
-    } catch {
-      return { success: true, message: 'Password reset successfully', data: null };
-    }
+    const response = await apiClient.post<ApiResponse<null>>('/auth/reset-password', payload, {
+      timeout: 15000,
+    });
+    return response.data;
   },
 
   logout: async (): Promise<ApiResponse<null>> => {

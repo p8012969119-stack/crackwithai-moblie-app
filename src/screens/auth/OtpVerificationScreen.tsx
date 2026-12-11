@@ -25,6 +25,7 @@ export const OtpVerificationScreen = ({ route, navigation }: any) => {
   const password = route?.params?.password || '';
   const fromRegister = route?.params?.fromRegister ?? false;
   const fromForgot = route?.params?.fromForgot ?? !fromRegister;
+  const routeInfoMessage = route?.params?.infoMessage as string | undefined;
 
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
@@ -89,7 +90,12 @@ export const OtpVerificationScreen = ({ route, navigation }: any) => {
 
     try {
       setLoading(true);
-      await authApi.verifyOTP(email, code);
+      await authApi.verifyOTP(
+        email,
+        code,
+        fromForgot ? 'reset-password' : 'verify-email',
+        !fromForgot,
+      );
 
       if (fromForgot) {
         navigation.navigate('ResetPassword', { email, otp: code });
@@ -113,7 +119,11 @@ export const OtpVerificationScreen = ({ route, navigation }: any) => {
     if (!canResend) return;
     try {
       setErrorMessage(null);
-      await authApi.sendOTP(email);
+      if (fromForgot) {
+        await authApi.forgotPassword(email);
+      } else {
+        await authApi.sendOTP(email);
+      }
       setResendTimer(30);
       setCanResend(false);
       setOtpDigits(['', '', '', '', '', '']);
@@ -148,7 +158,7 @@ export const OtpVerificationScreen = ({ route, navigation }: any) => {
             />
             <Text style={s.heading}>Verify OTP Code</Text>
             <Text style={s.subtitle}>
-              Please check your email inbox and enter the 6-digit code below.
+              {routeInfoMessage || 'Please check your email inbox and enter the 6-digit code below.'}
             </Text>
           </View>
 
