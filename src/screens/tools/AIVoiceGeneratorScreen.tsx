@@ -384,7 +384,6 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
           onSubmit={handleGenerateVoice}
           loading={generating}
           onPressPlus={() => setIdeasModalOpen(true)}
-          submitIcon={ICON_WAVEFORM}
           maxLength={1000}
           bottomInset={insets.bottom}
         />

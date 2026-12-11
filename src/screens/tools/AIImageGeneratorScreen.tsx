@@ -438,7 +438,6 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
           onSubmit={handleGenerateImage}
           loading={generating}
           onPressPlus={() => setIdeasModalOpen(true)}
-          submitIcon={ICON_SPARKLES}
           maxLength={500}
           bottomInset={insets.bottom}
         />

@@ -22,7 +22,6 @@ import { useSpeechToText } from '../../hooks/useSpeechToText';
 import { copyToClipboard } from '../../utils/clipboard';
 import { downloadCodeFile, shareCodeSnippet } from '../../utils/codeFileExport';
 import {
-  ICON_SPARKLES,
   TOOL_THEME,
   ToolBottomInputBar,
   ToolTopBar,
@@ -469,7 +468,6 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
           onSubmit={handleGenerateCode}
           loading={generating}
           onPressPlus={() => setIdeasModalVisible(true)}
-          submitIcon={ICON_SPARKLES}
           maxLength={MAX_PROMPT_LENGTH}
           bottomInset={insets.bottom}
         />

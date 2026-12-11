@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { Alert } from 'react-native';
 import { speechRecognition, SpeechResult } from '../services/speechRecognition';
 
 export interface UseSpeechToTextOptions {
@@ -10,56 +11,78 @@ export interface UseSpeechToTextOptions {
 export function useSpeechToText({ onTextReceived, getCurrentText, locale = 'en-US' }: UseSpeechToTextOptions) {
   const [isListening, setIsListening] = useState(false);
   const baseTextRef = useRef('');
-  const isListeningRef = useRef(false);
+  const latestRecognizedRef = useRef('');
+  const acceptingResultsRef = useRef(false);
+
+  const onTextReceivedRef = useRef(onTextReceived);
+  const getCurrentTextRef = useRef(getCurrentText);
+  onTextReceivedRef.current = onTextReceived;
+  getCurrentTextRef.current = getCurrentText;
 
   useEffect(() => {
     const sub = speechRecognition.subscribe((event: SpeechResult) => {
-      if (!isListeningRef.current) return;
+      if (!acceptingResultsRef.current) return;
 
-      if (event.text && event.text.trim()) {
+      const spoken = String(event.text || '').trim();
+      if (spoken) {
+        latestRecognizedRef.current = spoken;
         const base = baseTextRef.current.trim();
-        const recognized = event.text.trim();
-        const combined = base ? `${base} ${recognized}` : recognized;
-        onTextReceived(combined);
+        const combined = base ? `${base} ${spoken}` : spoken;
+        onTextReceivedRef.current(combined);
+      }
+
+      if (event.error && !latestRecognizedRef.current && event.code !== 'ERROR_7' && event.code !== 'ERROR_6') {
+        Alert.alert('Voice Input', event.error);
       }
 
       if (event.final || event.error) {
-        isListeningRef.current = false;
+        acceptingResultsRef.current = false;
         setIsListening(false);
       }
     });
 
     return () => {
       sub.remove();
-      if (isListeningRef.current) {
+      if (acceptingResultsRef.current) {
+        acceptingResultsRef.current = false;
         speechRecognition.stop();
       }
     };
-  }, [onTextReceived]);
+  }, []);
 
   const toggleListening = useCallback(async () => {
-    if (isListeningRef.current) {
+    if (isListening) {
+      // Stop recognition gracefully while continuing to accept the incoming final result.
       speechRecognition.stop();
-      isListeningRef.current = false;
       setIsListening(false);
+      setTimeout(() => {
+        acceptingResultsRef.current = false;
+      }, 1500);
       return;
     }
 
-    baseTextRef.current = getCurrentText();
+    baseTextRef.current = getCurrentTextRef.current() || '';
+    latestRecognizedRef.current = '';
+    acceptingResultsRef.current = true;
+
     const started = await speechRecognition.start(locale);
     if (started) {
-      isListeningRef.current = true;
       setIsListening(true);
-    }
-  }, [getCurrentText, locale]);
-
-  const stopListening = useCallback(() => {
-    if (isListeningRef.current) {
-      speechRecognition.stop();
-      isListeningRef.current = false;
+    } else {
+      acceptingResultsRef.current = false;
       setIsListening(false);
     }
-  }, []);
+  }, [isListening, locale]);
+
+  const stopListening = useCallback(() => {
+    if (isListening || acceptingResultsRef.current) {
+      speechRecognition.stop();
+      setIsListening(false);
+      setTimeout(() => {
+        acceptingResultsRef.current = false;
+      }, 800);
+    }
+  }, [isListening]);
 
   return {
     isListening,

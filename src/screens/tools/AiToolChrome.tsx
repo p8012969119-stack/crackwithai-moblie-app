@@ -13,6 +13,7 @@ import {
 
 export const ICON_MIC: ImageSourcePropType = require('../../assets/glass-icons/mic.png');
 export const ICON_PLUS: ImageSourcePropType = require('../../assets/glass-icons/plus.png');
+export const ICON_ARROW_UP: ImageSourcePropType = require('../../assets/glass-icons/arrow_up.png');
 export const ICON_SPARKLES: ImageSourcePropType = require('../../assets/glass-icons/sparkles.png');
 export const ICON_DOWNLOAD: ImageSourcePropType = require('../../assets/glass-icons/download.png');
 
@@ -22,7 +23,8 @@ export const TOOL_THEME = {
   card: '#FFFFFF',
   border: '#E2E8F0',
   violetBorder: '#DDD6FE',
-  violet: '#6D28D9',
+  violet: '#6355E6',
+  violetDark: '#5B21B6',
   violetLight: '#F5F3FF',
   violetPill: '#EDE9FE',
   violetText: '#5B21B6',
@@ -75,7 +77,6 @@ interface ToolBottomInputBarProps {
   onSubmit: () => void;
   loading?: boolean;
   onPressPlus?: () => void;
-  submitIcon?: ImageSourcePropType;
   maxLength?: number;
   bottomInset?: number;
 }
@@ -89,7 +90,6 @@ export const ToolBottomInputBar: React.FC<ToolBottomInputBarProps> = ({
   onSubmit,
   loading = false,
   onPressPlus,
-  submitIcon = ICON_SPARKLES,
   maxLength = 600,
   bottomInset = 0,
 }) => {
@@ -100,7 +100,7 @@ export const ToolBottomInputBar: React.FC<ToolBottomInputBarProps> = ({
       {isListening && (
         <View style={styles.listeningPill}>
           <View style={styles.listeningDot} />
-          <Text style={styles.listeningText}>Listening... Tap mic again to stop</Text>
+          <Text style={styles.listeningText}>Listening... Speak now (tap mic to stop)</Text>
         </View>
       )}
 
@@ -119,7 +119,7 @@ export const ToolBottomInputBar: React.FC<ToolBottomInputBarProps> = ({
           style={styles.textInput}
           multiline
           maxLength={maxLength}
-          placeholder={isListening ? 'Speak now...' : placeholder}
+          placeholder={isListening ? 'Listening... speak now' : placeholder}
           placeholderTextColor={TOOL_THEME.placeholder}
           value={value}
           onChangeText={onChangeText}
@@ -128,7 +128,7 @@ export const ToolBottomInputBar: React.FC<ToolBottomInputBarProps> = ({
         <TouchableOpacity
           style={[styles.micBtn, isListening && styles.micBtnActive]}
           onPress={onToggleListening}
-          activeOpacity={0.82}
+          activeOpacity={0.78}
           accessibilityLabel="Voice input"
         >
           <Image
@@ -140,18 +140,18 @@ export const ToolBottomInputBar: React.FC<ToolBottomInputBarProps> = ({
 
         <TouchableOpacity
           style={[
-            styles.sendBtn,
-            (!hasText || loading) && styles.sendBtnDisabled,
+            styles.sendCircleBtn,
+            (!hasText || loading) && styles.sendCircleBtnSoft,
           ]}
           onPress={onSubmit}
           disabled={loading}
           activeOpacity={0.86}
-          accessibilityLabel="Generate"
+          accessibilityLabel="Send prompt"
         >
           {loading ? (
             <ActivityIndicator size="small" color="#FFFFFF" />
           ) : (
-            <Image source={submitIcon} style={styles.sendIcon} resizeMode="contain" />
+            <Image source={ICON_ARROW_UP} style={styles.sendArrowIcon} resizeMode="contain" />
           )}
         </TouchableOpacity>
       </View>
@@ -254,32 +254,30 @@ const styles = StyleSheet.create({
   dockShell: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 28,
+    borderRadius: 30,
     paddingVertical: 7,
-    paddingHorizontal: 8,
-    backgroundColor: TOOL_THEME.surface,
+    paddingHorizontal: 10,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
     borderColor: TOOL_THEME.violetBorder,
     shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
+    shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.06,
     shadowRadius: 10,
     elevation: 3,
-    gap: 8,
+    gap: 6,
   },
   plusBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: TOOL_THEME.border,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: TOOL_THEME.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   plusIcon: {
-    width: 18,
-    height: 18,
+    width: 17,
+    height: 17,
     tintColor: TOOL_THEME.violet,
   },
   textInput: {
@@ -291,46 +289,43 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   micBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: TOOL_THEME.border,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
   micBtnActive: {
     backgroundColor: '#EF4444',
-    borderColor: '#EF4444',
   },
   micIcon: {
-    width: 19,
-    height: 19,
-    tintColor: '#475569',
+    width: 22,
+    height: 22,
+    tintColor: '#64748B',
   },
   micIconActive: {
     tintColor: '#FFFFFF',
   },
-  sendBtn: {
+  sendCircleBtn: {
     width: 44,
-    height: 42,
-    borderRadius: 16,
-    backgroundColor: TOOL_THEME.violet,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#6355E6',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: TOOL_THEME.violet,
+    shadowColor: '#6355E6',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.24,
+    shadowOpacity: 0.25,
     shadowRadius: 6,
     elevation: 3,
   },
-  sendBtnDisabled: {
-    backgroundColor: '#A78BFA',
+  sendCircleBtnSoft: {
+    backgroundColor: '#7C70EC',
   },
-  sendIcon: {
-    width: 19,
-    height: 19,
+  sendArrowIcon: {
+    width: 21,
+    height: 21,
     tintColor: '#FFFFFF',
   },
 });
