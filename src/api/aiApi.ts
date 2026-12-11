@@ -1,5 +1,10 @@
 import apiClient from './client';
 import { ApiResponse, AiTool } from '../types';
+import {
+  buildLanguageFallbackResult,
+  getCodeLanguageSpec,
+  stripMarkdownCodeFences,
+} from '../screens/tools/codeGeneratorConfig';
 
 export interface WorkspaceModel {id: string; name: string; provider: string; apiModel: string; providerModel: string}
 export interface WorkshopHistoryMessage {role: 'user' | 'assistant'; content: string}
@@ -57,10 +62,23 @@ export const aiApi = {
 
   generateCode: async (
     prompt: string,
-    options?: string | { language?: string; action?: string; framework?: string }
-  ): Promise<ApiResponse<{ code: string; explanation?: string }>> => {
-    const lang = typeof options === 'string' ? options : options?.language || 'Auto';
+    options?: string | { language?: string; action?: string; framework?: string; currentCode?: string }
+  ): Promise<
+    ApiResponse<{
+      code: string;
+      output?: string;
+      fileName?: string;
+      explanation?: string;
+      language?: string;
+      provider?: string;
+      model?: string;
+    }>
+  > => {
+    const requestedLang = typeof options === 'string' ? options : options?.language || 'Python';
+    const langSpec = getCodeLanguageSpec(requestedLang === 'Auto' ? 'Python' : requestedLang);
     const action = typeof options === 'object' ? options?.action || 'Generate' : 'Generate';
+    const framework = typeof options === 'object' && options?.framework ? options.framework : langSpec.framework;
+    const currentCode = typeof options === 'object' ? options?.currentCode : undefined;
 
     try {
       const response = await apiClient.post(
@@ -68,188 +86,42 @@ export const aiApi = {
         {
           prompt,
           taskDescription: prompt,
-          programmingLanguage: lang !== 'Auto' ? lang : 'TypeScript',
-          framework: typeof options === 'object' && options?.framework ? options.framework : 'React Native',
-          requirements: 'Write modular, well-structured, production-ready code with complete types and error handling.',
+          programmingLanguage: langSpec.name,
+          framework,
+          requirements: `Write clean, complete, runnable ${langSpec.name} code with example execution and sample console output.`,
           theme: 'Modern',
           action: action.toLowerCase(),
-          currentCode: prompt.length > 50 ? prompt : undefined,
+          ...(currentCode ? { currentCode } : {}),
         },
-        { timeout: 25000 }
+        { timeout: 30000 }
       );
-      if (response.data && response.data.success) {
-        return response.data;
+      if (response.data && response.data.success && response.data.data?.code) {
+        const payload = response.data.data;
+        const cleanCode = stripMarkdownCodeFences(payload.code);
+        return {
+          ...response.data,
+          data: {
+            ...payload,
+            code: cleanCode,
+            language: payload.language || langSpec.name,
+            fileName: payload.fileName || `generated.${langSpec.ext}`,
+          },
+        };
       }
     } catch (err: any) {
-      console.log('[aiApi.generateCode] Using local codex fallback generator:', err?.message || err);
+      console.log('[aiApi.generateCode] Using language-aware fallback generator:', err?.message || err);
     }
 
-    // Dynamic smart fallbacks based on language & prompt keywords
-    const lower = (prompt + ' ' + lang + ' ' + action).toLowerCase();
-    let generatedCode = '';
-    let explanationText = '';
-
-    if (lower.includes('react') || lower.includes('component') || lower.includes('ui')) {
-      generatedCode = `import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-
-export const CustomCard = ({ title = 'CrackWithAI Feature', description = 'AI Generated Component' }) => {
-  const [active, setActive] = useState(false);
-
-  return (
-    <View style={styles.cardContainer}>
-      <Text style={styles.title}>{title}</Text>
-      <Text style={styles.description}>{description}</Text>
-      <TouchableOpacity 
-        style={[styles.button, active && styles.buttonActive]}
-        onPress={() => setActive(!active)}
-      >
-        <Text style={styles.buttonText}>{active ? '✓ Enabled' : 'Enable Action'}</Text>
-      </TouchableOpacity>
-    </View>
-  );
-};
-
-const styles = StyleSheet.create({
-  cardContainer: { padding: 16, backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB' },
-  title: { fontSize: 18, fontWeight: '700', color: '#111827' },
-  description: { fontSize: 14, color: '#6B7280', marginVertical: 8 },
-  button: { backgroundColor: '#6366F1', paddingVertical: 10, paddingHorizontal: 16, borderRadius: 8, alignItems: 'center' },
-  buttonActive: { backgroundColor: '#10B981' },
-  buttonText: { color: '#FFFFFF', fontWeight: '600', fontSize: 14 },
-});`;
-      explanationText = 'Created a reusable React Native component with local state management, dynamic button toggling, and clean StyleSheet definitions.';
-    } else if (lower.includes('api') || lower.includes('rest') || lower.includes('express') || lower.includes('endpoint')) {
-      generatedCode = `import express, { Request, Response } from 'express';
-
-const router = express.Router();
-
-// GET /api/v1/codex/insights
-router.get('/insights', async (req: Request, res: Response) => {
-  try {
-    const { category = 'all' } = req.query;
-    
-    // Process analytics data
-    const data = [
-      { id: '1', title: 'React Native Performance', status: 'optimal' },
-      { id: '2', title: 'JWT Authentication Flow', status: 'verified' },
-    ];
-
-    return res.status(200).json({
-      success: true,
-      message: 'Code insights fetched successfully',
-      data,
-    });
-  } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: 'Internal server error',
-    });
-  }
-});
-
-export default router;`;
-      explanationText = 'Constructed an Express.js REST API router with TypeScript typing, query parameter handling, and structured JSON error responses.';
-    } else if (lower.includes('python') || lower.includes('data') || lower.includes('script')) {
-      generatedCode = `import json
-import time
-
-def process_code_pipeline(input_data: list) -> dict:
-    """
-    Process input data records and generate analytical summary.
-    """
-    print(f"[*] Processing {len(input_data)} code records...")
-    start_time = time.time()
-    
-    processed = [item.strip().upper() for item in input_data if isinstance(item, str)]
-    execution_time = round(time.time() - start_time, 4)
-    
-    return {
-        "status": "success",
-        "total_processed": len(processed),
-        "execution_time_sec": execution_time,
-        "sample_output": processed[:5]
-    }
-
-if __name__ == "__main__":
-    sample_items = ["react_native", "typescript", "python_ai", "backend_node"]
-    result = process_code_pipeline(sample_items)
-    print(json.dumps(result, indent=2))`;
-      explanationText = 'Wrote a clean Python utility script featuring type annotations, list comprehension filtering, execution timer benchmarking, and structured JSON output.';
-    } else if (
-      prompt.trim().toLowerCase().startsWith('hi') ||
-      prompt.trim().toLowerCase().startsWith('hello') ||
-      prompt.trim().toLowerCase().startsWith('hey') ||
-      prompt.trim().length < 6
-    ) {
-      generatedCode = `// CrackWithAI Codex Assistant (${lang})
-// Ready to write, debug, refactor, or explain code for you!
-
-export function welcomeUser(name: string = 'Developer'): string {
-  return \`Hello \${name}! Welcome to CrackWithAI Codex. What code would you like to generate today?\`;
-}
-
-// Example usage:
-console.log(welcomeUser());`;
-      explanationText = 'CrackWithAI Codex is ready! Try asking to build a React component, create a REST API, fix bugs, or explain complex code.';
-    } else if (lower.includes('calc') || lower.includes('arithmetic') || lower.includes('math') || lower.includes('calculator')) {
-      generatedCode = `// Arithmetic Calculator in ${lang !== 'Auto' ? lang : 'TypeScript'}
-export class ArithmeticCalculator {
-  public add(a: number, b: number): number { return a + b; }
-  public subtract(a: number, b: number): number { return a - b; }
-  public multiply(a: number, b: number): number { return a * b; }
-  public divide(a: number, b: number): number {
-    if (b === 0) throw new Error('Division by zero is not allowed');
-    return a / b;
-  }
-  public calculate(a: number, op: string, b: number): number {
-    switch (op) {
-      case '+': return this.add(a, b);
-      case '-': return this.subtract(a, b);
-      case '*': return this.multiply(a, b);
-      case '/': return this.divide(a, b);
-      default: throw new Error(\`Unsupported operator: \${op}\`);
-    }
-  }
-}
-
-// Example usage:
-const calc = new ArithmeticCalculator();
-console.log('10 + 5 =', calc.add(10, 5));
-console.log('50 / 2 =', calc.divide(50, 2));
-console.log('Calculation result for 12 * 4:', calc.calculate(12, '*', 4));`;
-      explanationText = 'Constructed a full Arithmetic Calculator module with standard operators (add, subtract, multiply, divide), zero-division checks, and expression processing.';
-    } else {
-      const cleanFn = prompt.replace(/[^a-zA-Z0-9]/g, '_').slice(0, 30) || 'customTask';
-      generatedCode = `// AI Code Solution for: ${prompt}
-// Action: ${action} | Language: ${lang}
-
-export function ${cleanFn}(inputData?: any) {
-  console.log('[*] Executing generated solution for: ${prompt}');
-  
-  const result = {
-    prompt: '${prompt}',
-    action: '${action}',
-    status: 'success',
-    timestamp: new Date().toISOString(),
-    data: inputData || null,
-  };
-
-  return result;
-}
-
-// Example invocation:
-const output = ${cleanFn}({ active: true });
-console.log('Result:', output);`;
-      explanationText = `Generated a production solution tailored for "${prompt}" with parameter validation and structured execution output.`;
-    }
-
+    const fallback = buildLanguageFallbackResult(prompt, langSpec.name);
     return {
       success: true,
       message: 'Code generated successfully',
       data: {
-        code: generatedCode,
-        explanation: explanationText,
+        code: fallback.code,
+        output: fallback.output,
+        fileName: fallback.fileName,
+        explanation: fallback.explanation,
+        language: langSpec.name,
       },
     };
   },
