@@ -12,7 +12,6 @@ import {
   StatusBar,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -22,6 +21,12 @@ import { aiApi } from '../../api/aiApi';
 import { useSpeechToText } from '../../hooks/useSpeechToText';
 import { copyToClipboard } from '../../utils/clipboard';
 import { downloadCodeFile, shareCodeSnippet } from '../../utils/codeFileExport';
+import {
+  ICON_SPARKLES,
+  TOOL_THEME,
+  ToolBottomInputBar,
+  ToolTopBar,
+} from './AiToolChrome';
 import {
   CODE_LANGUAGES,
   CODE_TOKEN_COLORS,
@@ -37,7 +42,6 @@ interface GeneratedCodeState {
   explanation?: string;
   fileName: string;
   language: string;
-  isStarter: boolean;
 }
 
 const MAX_PROMPT_LENGTH = 500;
@@ -98,6 +102,7 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
 
   const [selectedLang, setSelectedLang] = useState<CodeLanguageSpec>(CODE_LANGUAGES[0]);
   const [languageModalVisible, setLanguageModalVisible] = useState(false);
+  const [ideasModalVisible, setIdeasModalVisible] = useState(false);
   const [previewModalVisible, setPreviewModalVisible] = useState(false);
   const [prompt, setPrompt] = useState('');
   const [generating, setGenerating] = useState(false);
@@ -107,7 +112,6 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
   const [liveJsOutput, setLiveJsOutput] = useState<string | null>(null);
   const [previewTab, setPreviewTab] = useState<'preview' | 'notes'>('preview');
-
   const [result, setResult] = useState<GeneratedCodeState | null>(null);
 
   const { isListening, toggleListening, stopListening } = useSpeechToText({
@@ -126,8 +130,9 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (languageModalVisible) {
+      if (languageModalVisible || ideasModalVisible) {
         setLanguageModalVisible(false);
+        setIdeasModalVisible(false);
         return true;
       }
       if (previewModalVisible) {
@@ -138,14 +143,17 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
       return true;
     });
     return () => sub.remove();
-  }, [languageModalVisible, previewModalVisible]);
+  }, [languageModalVisible, ideasModalVisible, previewModalVisible]);
 
   const activeLangSpec = useMemo(
     () => getCodeLanguageSpec(result?.language || selectedLang.name),
     [result?.language, selectedLang.name],
   );
 
-  const codeLines = useMemo(() => (result?.code ? String(result.code).split(/\r?\n/) : []), [result?.code]);
+  const codeLines = useMemo(
+    () => (result?.code ? String(result.code).split(/\r?\n/) : []),
+    [result?.code],
+  );
 
   const handleSelectLanguage = (spec: CodeLanguageSpec) => {
     setSelectedLang(spec);
@@ -158,7 +166,7 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
     stopListening();
     const cleanPrompt = prompt.trim();
     if (!cleanPrompt) {
-      Alert.alert('Describe Your Code', 'Please type what you want AI to build (e.g. "Create a simple calculator").');
+      Alert.alert('Describe Your Code', 'Enter a prompt below or tap the mic icon to speak.');
       return;
     }
 
@@ -179,7 +187,6 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
           explanation: res.data.explanation,
           fileName: res.data.fileName || `generated.${selectedLang.ext}`,
           language: res.data.language || selectedLang.name,
-          isStarter: false,
         });
         setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 140);
       } else {
@@ -235,12 +242,6 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
     }
   };
 
-  const handleOpenPreview = () => {
-    setPreviewTab('preview');
-    setLiveJsOutput(null);
-    setPreviewModalVisible(true);
-  };
-
   const handleReset = () => {
     stopListening();
     setPrompt('');
@@ -251,18 +252,13 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
-      <StatusBar barStyle="dark-content" backgroundColor="#F6F4FB" />
+      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
 
-      {/* Minimal Header */}
-      <View style={styles.topBar}>
-        <TouchableOpacity style={styles.topIconBtn} onPress={handleGoBack} activeOpacity={0.75}>
-          <Text style={styles.topBackArrow}>←</Text>
-        </TouchableOpacity>
-        <Text style={styles.topBarBrand}>CrackWithAI Studio</Text>
-        <TouchableOpacity style={styles.topResetBtn} onPress={handleReset} activeOpacity={0.75}>
-          <Text style={styles.topResetText}>Reset</Text>
-        </TouchableOpacity>
-      </View>
+      <ToolTopBar
+        title="AI Code Generator"
+        onBack={handleGoBack}
+        onReset={handleReset}
+      />
 
       <KeyboardAvoidingView
         style={styles.flex}
@@ -271,7 +267,7 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
         <ScrollView
           ref={scrollViewRef}
           style={styles.flex}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 24 }]}
+          contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
@@ -289,13 +285,13 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
                 <Text style={styles.heroTitlePurple}>Generator</Text>
               </Text>
               <Text style={styles.heroSubtitle}>
-                Describe what you need,{'\n'}and let AI write the code for you!
+                Describe what you need,{'\n'}and let AI write clean code!
               </Text>
               <View style={styles.heroAccentLine} />
             </View>
           </View>
 
-          {/* LANGUAGE SELECTOR DROPDOWN */}
+          {/* LANGUAGE SELECTOR CARD */}
           <TouchableOpacity
             style={styles.langSelectorCard}
             onPress={() => setLanguageModalVisible(true)}
@@ -318,208 +314,168 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
             </View>
           </TouchableOpacity>
 
-          {/* DESCRIBE YOUR CODE CARD */}
-          <View style={styles.promptCard}>
-            <View style={styles.promptHeaderRow}>
-              <View style={styles.promptHeaderLeft}>
-                <View style={styles.pencilBadge}>
-                  <Text style={styles.pencilGlyph}>✎</Text>
-                </View>
-                <Text style={styles.promptTitle}>Describe Your Code</Text>
-              </View>
-              <TouchableOpacity
-                style={[styles.voicePill, isListening && styles.voicePillActive]}
-                onPress={toggleListening}
-                activeOpacity={0.8}
-              >
-                <Text style={[styles.voicePillText, isListening && styles.voicePillTextActive]}>
-                  {isListening ? '● Listening' : 'Voice'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            <TextInput
-              style={styles.promptInput}
-              multiline
-              maxLength={MAX_PROMPT_LENGTH}
-              placeholder={'e.g. Create a simple calculator\nor Generate a login form'}
-              placeholderTextColor="#94A3B8"
-              value={prompt}
-              onChangeText={setPrompt}
-              textAlignVertical="top"
-            />
-
-            <View style={styles.promptFooterRow}>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.ideaChipsRow}
-              >
+          {/* QUICK PROMPT IDEAS (when empty / pre-generation) */}
+          {!result && !generating && (
+            <View style={styles.emptyStageBox}>
+              <Text style={styles.quickTitle}>Try an idea or speak below</Text>
+              <View style={styles.ideaWrap}>
                 {QUICK_IDEAS.map((idea) => (
                   <TouchableOpacity
                     key={idea}
                     style={styles.ideaChip}
                     onPress={() => setPrompt(idea)}
-                    activeOpacity={0.75}
+                    activeOpacity={0.8}
                   >
                     <Text style={styles.ideaChipText}>{idea}</Text>
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
-              <Text style={styles.charCount}>
-                {prompt.length}/{MAX_PROMPT_LENGTH}
-              </Text>
+              </View>
             </View>
-          </View>
+          )}
 
-          {/* PRIMARY CTA BUTTON */}
-          <TouchableOpacity
-            style={[styles.generateBtnOuter, generating && styles.generateBtnDisabled]}
-            onPress={handleGenerateCode}
-            disabled={generating}
-            activeOpacity={0.88}
-          >
-            <View style={styles.generateBtnHighlight} />
-            {generating ? (
-              <View style={styles.generateBtnRow}>
-                <ActivityIndicator size="small" color="#FFFFFF" />
-                <Text style={styles.generateBtnText}>Generating {selectedLang.name} Code...</Text>
-              </View>
-            ) : (
-              <View style={styles.generateBtnRow}>
-                <Text style={styles.sparkleGlyph}>✦</Text>
-                <Text style={styles.generateBtnText}>Generate Code</Text>
-                <Text style={styles.arrowGlyph}>→</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-
-          {/* GENERATED CODE CARD (shown only after Generate Code is clicked) */}
+          {/* LOADING CARD */}
           {generating && !result && (
             <View style={styles.generatingCard}>
-              <ActivityIndicator size="small" color="#6D28D9" />
+              <ActivityIndicator size="small" color={TOOL_THEME.violet} />
               <Text style={styles.generatingCardText}>
-                Writing clean {selectedLang.name} code...
+                Generating clean {selectedLang.name} code...
               </Text>
             </View>
           )}
 
+          {/* GENERATED CODE CARD (shown only after Generate is tapped) */}
           {result && (
-          <View style={styles.outputCard}>
-            <View style={styles.outputHeaderRow}>
-              <View style={styles.outputHeaderLeft}>
-                <Text style={styles.codeBracketIcon}>{'</>'}</Text>
-                <Text style={styles.outputTitle}>Generated Code</Text>
-              </View>
-
-              <View style={[styles.readyPill, generating && styles.readyPillBusy]}>
-                <View style={[styles.readyCheckCircle, generating && styles.readyCheckBusy]}>
-                  <Text style={styles.readyCheckMark}>{generating ? '•' : '✓'}</Text>
+            <View style={styles.outputCard}>
+              <View style={styles.outputHeaderRow}>
+                <View style={styles.outputHeaderLeft}>
+                  <Text style={styles.codeBracketIcon}>{'</>'}</Text>
+                  <Text style={styles.outputTitle}>Generated Code</Text>
                 </View>
-                <Text style={[styles.readyText, generating && styles.readyTextBusy]}>
-                  {generating ? 'Updating' : 'Ready!'}
-                </Text>
-              </View>
-            </View>
 
-            {/* DARK SYNTAX-HIGHLIGHTED IDE VIEWER */}
-            <View style={styles.codeEditorShell}>
-              <View style={styles.codeEditorTopBar}>
-                <View style={styles.fileChipDark}>
-                  <Text style={styles.fileChipDarkText} numberOfLines={1}>
-                    {result.fileName}
+                <View style={[styles.readyPill, generating && styles.readyPillBusy]}>
+                  <View style={[styles.readyCheckCircle, generating && styles.readyCheckBusy]}>
+                    <Text style={styles.readyCheckMark}>{generating ? '•' : '✓'}</Text>
+                  </View>
+                  <Text style={[styles.readyText, generating && styles.readyTextBusy]}>
+                    {generating ? 'Updating' : 'Ready!'}
                   </Text>
                 </View>
-                <TouchableOpacity
-                  style={[styles.copyPill, copiedCode && styles.copyPillDone]}
-                  onPress={handleCopyCode}
-                  activeOpacity={0.8}
+              </View>
+
+              <View style={styles.codeEditorShell}>
+                <View style={styles.codeEditorTopBar}>
+                  <View style={styles.fileChipDark}>
+                    <Text style={styles.fileChipDarkText} numberOfLines={1}>
+                      {result.fileName}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.copyPill, copiedCode && styles.copyPillDone]}
+                    onPress={handleCopyCode}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.copyPillText}>{copiedCode ? '✓ Copied' : '⧉ Copy'}</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={true}
+                  contentContainerStyle={styles.codeScrollHorizontal}
                 >
-                  <Text style={styles.copyPillText}>{copiedCode ? '✓ Copied' : '⧉ Copy'}</Text>
+                  <View style={styles.codeLinesColumn}>
+                    {codeLines.map((line, idx) => {
+                      const tokens = tokenizeCodeLine(line);
+                      return (
+                        <View key={`${idx}-${line.length}`} style={styles.codeLineRow}>
+                          <Text style={styles.lineNumberText}>{idx + 1}</Text>
+                          <Text style={styles.codeLineText} selectable>
+                            {tokens.map((tok, tokIdx) => (
+                              <Text
+                                key={tokIdx}
+                                style={[
+                                  styles.codeTokenBase,
+                                  { color: CODE_TOKEN_COLORS[tok.kind] },
+                                  tok.kind === 'keyword' && styles.tokenKeyword,
+                                ]}
+                              >
+                                {tok.text}
+                              </Text>
+                            ))}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                </ScrollView>
+              </View>
+
+              {Boolean(result.output) && (
+                <View style={styles.outputStrip}>
+                  <Text style={styles.outputStripLabel}>OUTPUT</Text>
+                  <Text style={styles.outputStripText} numberOfLines={2}>
+                    {result.output}
+                  </Text>
+                </View>
+              )}
+
+              {Boolean(downloadNotice) && (
+                <View style={styles.downloadBanner}>
+                  <Text style={styles.downloadBannerText}>✓ {downloadNotice}</Text>
+                </View>
+              )}
+
+              <View style={styles.actionRow}>
+                <TouchableOpacity
+                  style={styles.downloadBtn}
+                  onPress={handleDownload}
+                  disabled={downloading}
+                  activeOpacity={0.85}
+                >
+                  {downloading ? (
+                    <ActivityIndicator size="small" color={TOOL_THEME.violet} />
+                  ) : (
+                    <>
+                      <Text style={styles.downloadBtnIcon}>↓</Text>
+                      <Text style={styles.downloadBtnText}>Download</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.previewBtn}
+                  onPress={() => {
+                    setPreviewTab('preview');
+                    setLiveJsOutput(null);
+                    setPreviewModalVisible(true);
+                  }}
+                  activeOpacity={0.88}
+                >
+                  <Text style={styles.previewBtnIcon}>◉</Text>
+                  <Text style={styles.previewBtnText}>Preview</Text>
                 </TouchableOpacity>
               </View>
-
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={true}
-                contentContainerStyle={styles.codeScrollHorizontal}
-              >
-                <View style={styles.codeLinesColumn}>
-                  {codeLines.map((line, idx) => {
-                    const tokens = tokenizeCodeLine(line);
-                    return (
-                      <View key={`${idx}-${line.length}`} style={styles.codeLineRow}>
-                        <Text style={styles.lineNumberText}>{idx + 1}</Text>
-                        <Text style={styles.codeLineText} selectable>
-                          {tokens.map((tok, tokIdx) => (
-                            <Text
-                              key={tokIdx}
-                              style={[
-                                styles.codeTokenBase,
-                                { color: CODE_TOKEN_COLORS[tok.kind] },
-                                tok.kind === 'keyword' && styles.tokenKeyword,
-                              ]}
-                            >
-                              {tok.text}
-                            </Text>
-                          ))}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              </ScrollView>
             </View>
-
-            {/* INLINE OUTPUT PREVIEW STRIP */}
-            {Boolean(result.output) && (
-              <View style={styles.outputStrip}>
-                <Text style={styles.outputStripLabel}>OUTPUT</Text>
-                <Text style={styles.outputStripText} numberOfLines={2}>
-                  {result.output}
-                </Text>
-              </View>
-            )}
-
-            {Boolean(downloadNotice) && (
-              <View style={styles.downloadBanner}>
-                <Text style={styles.downloadBannerText}>✓ {downloadNotice}</Text>
-              </View>
-            )}
-
-            {/* DOWNLOAD & PREVIEW ACTION ROW */}
-            <View style={styles.actionRow}>
-              <TouchableOpacity
-                style={styles.downloadBtn}
-                onPress={handleDownload}
-                disabled={downloading}
-                activeOpacity={0.85}
-              >
-                {downloading ? (
-                  <ActivityIndicator size="small" color="#6D28D9" />
-                ) : (
-                  <>
-                    <Text style={styles.downloadBtnIcon}>↓</Text>
-                    <Text style={styles.downloadBtnText}>Download</Text>
-                  </>
-                )}
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.previewBtn}
-                onPress={handleOpenPreview}
-                activeOpacity={0.88}
-              >
-                <Text style={styles.previewBtnIcon}>◉</Text>
-                <Text style={styles.previewBtnText}>Preview</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
           )}
         </ScrollView>
+
+        {/* UNIFIED BOTTOM FLOATING WHITE/VIOLET INPUT BAR WITH MIC LOGO */}
+        <ToolBottomInputBar
+          value={prompt}
+          onChangeText={setPrompt}
+          placeholder={`Describe ${selectedLang.name} code...`}
+          isListening={isListening}
+          onToggleListening={toggleListening}
+          onSubmit={handleGenerateCode}
+          loading={generating}
+          onPressPlus={() => setIdeasModalVisible(true)}
+          submitIcon={ICON_SPARKLES}
+          maxLength={MAX_PROMPT_LENGTH}
+          bottomInset={insets.bottom}
+        />
       </KeyboardAvoidingView>
 
-      {/* LANGUAGE PICKER BOTTOM SHEET MODAL */}
+      {/* LANGUAGE PICKER MODAL */}
       <Modal
         visible={languageModalVisible}
         transparent
@@ -530,7 +486,10 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
           style={styles.modalBackdrop}
           onPress={() => setLanguageModalVisible(false)}
         >
-          <Pressable style={[styles.sheetContainer, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+          <Pressable
+            style={[styles.sheetContainer, { paddingBottom: insets.bottom + 18 }]}
+            onPress={() => {}}
+          >
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>Select Programming Language</Text>
@@ -574,7 +533,42 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
         </Pressable>
       </Modal>
 
-      {/* INTERACTIVE OUTPUT & LIVE PREVIEW MODAL */}
+      {/* "+" QUICK CODE PROMPTS MODAL */}
+      <Modal
+        visible={ideasModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIdeasModalVisible(false)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setIdeasModalVisible(false)}
+        >
+          <Pressable
+            style={[styles.sheetContainer, { paddingBottom: insets.bottom + 18 }]}
+            onPress={() => {}}
+          >
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Code Prompt Ideas</Text>
+            <View style={styles.sheetIdeasList}>
+              {QUICK_IDEAS.map((idea) => (
+                <TouchableOpacity
+                  key={idea}
+                  style={styles.langOptionRow}
+                  onPress={() => {
+                    setPrompt(idea);
+                    setIdeasModalVisible(false);
+                  }}
+                >
+                  <Text style={styles.ideaOptionText}>{idea}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* LIVE OUTPUT & PREVIEW MODAL */}
       <Modal
         visible={previewModalVisible && Boolean(result)}
         animationType="slide"
@@ -582,140 +576,138 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
         onRequestClose={() => setPreviewModalVisible(false)}
       >
         {result ? (
-        <SafeAreaView style={styles.previewScreen} edges={['top', 'bottom']}>
-          <View style={styles.previewHeader}>
-            <View style={styles.previewTitleRow}>
-              <Image source={activeLangSpec.logo} style={styles.previewLogoSmall} resizeMode="contain" />
-              <View>
-                <Text style={styles.previewHeaderTitle}>
-                  {activeLangSpec.previewMode === 'html' ? 'Live Web Preview' : 'Code Output & Preview'}
-                </Text>
-                <Text style={styles.previewHeaderSub}>
-                  {result.fileName} • {activeLangSpec.name}
-                </Text>
-              </View>
-            </View>
-            <TouchableOpacity
-              style={styles.previewCloseBtn}
-              onPress={() => setPreviewModalVisible(false)}
-            >
-              <Text style={styles.previewCloseText}>Done</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.previewTabsRow}>
-            <TouchableOpacity
-              style={[styles.previewTabBtn, previewTab === 'preview' && styles.previewTabActive]}
-              onPress={() => setPreviewTab('preview')}
-            >
-              <Text
-                style={[styles.previewTabText, previewTab === 'preview' && styles.previewTabTextActive]}
-              >
-                {activeLangSpec.previewMode === 'html' ? 'Live UI Render' : 'Console Output'}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.previewTabBtn, previewTab === 'notes' && styles.previewTabActive]}
-              onPress={() => setPreviewTab('notes')}
-            >
-              <Text style={[styles.previewTabText, previewTab === 'notes' && styles.previewTabTextActive]}>
-                Architecture & Notes
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {previewTab === 'preview' ? (
-            activeLangSpec.previewMode === 'html' ? (
-              <View style={styles.webViewWrap}>
-                <WebView
-                  originWhitelist={['*']}
-                  source={{ html: result.code }}
-                  javaScriptEnabled
-                  domStorageEnabled
-                  style={styles.flex}
-                />
-              </View>
-            ) : (
-              <ScrollView style={styles.consoleScroll} contentContainerStyle={styles.consoleContent}>
-                {activeLangSpec.previewMode === 'js' && (
-                  <View style={{ height: 0, width: 0, overflow: 'hidden' }}>
-                    <WebView
-                      originWhitelist={['*']}
-                      source={{ html: buildJsSandboxHtml(result.code) }}
-                      javaScriptEnabled
-                      onMessage={(event) => {
-                        try {
-                          const data = JSON.parse(event.nativeEvent.data);
-                          if (data?.output) {
-                            setLiveJsOutput(String(data.output));
-                          }
-                        } catch {
-                          // ignore parse errors
-                        }
-                      }}
-                    />
-                  </View>
-                )}
-
-                <View style={styles.consoleCard}>
-                  <View style={styles.consoleCardTop}>
-                    <View style={styles.consoleDotsRow}>
-                      <View style={[styles.consoleDot, { backgroundColor: '#EF4444' }]} />
-                      <View style={[styles.consoleDot, { backgroundColor: '#F59E0B' }]} />
-                      <View style={[styles.consoleDot, { backgroundColor: '#10B981' }]} />
-                      <Text style={styles.consoleHeading}>
-                        {activeLangSpec.previewMode === 'js' ? 'LIVE JS EXECUTION' : `${activeLangSpec.name.toUpperCase()} OUTPUT`}
-                      </Text>
-                    </View>
-                    <TouchableOpacity
-                      onPress={() => {
-                        const out = liveJsOutput || result.output || '(No output available)';
-                        copyToClipboard(out, 'Output');
-                        setCopiedOutput(true);
-                        setTimeout(() => setCopiedOutput(false), 1800);
-                      }}
-                    >
-                      <Text style={styles.consoleCopyText}>{copiedOutput ? '✓ Copied' : 'Copy'}</Text>
-                    </TouchableOpacity>
-                  </View>
-                  <Text style={styles.consoleStdout} selectable>
-                    {liveJsOutput || result.output || 'Execution ready.'}
+          <SafeAreaView style={styles.previewScreen} edges={['top', 'bottom']}>
+            <View style={styles.previewHeader}>
+              <View style={styles.previewTitleRow}>
+                <Image source={activeLangSpec.logo} style={styles.previewLogoSmall} resizeMode="contain" />
+                <View>
+                  <Text style={styles.previewHeaderTitle}>
+                    {activeLangSpec.previewMode === 'html' ? 'Live Web Preview' : 'Code Output & Preview'}
+                  </Text>
+                  <Text style={styles.previewHeaderSub}>
+                    {result.fileName} • {activeLangSpec.name}
                   </Text>
                 </View>
+              </View>
+              <TouchableOpacity
+                style={styles.previewCloseBtn}
+                onPress={() => setPreviewModalVisible(false)}
+              >
+                <Text style={styles.previewCloseText}>Done</Text>
+              </TouchableOpacity>
+            </View>
 
-                <View style={styles.sourceSummaryCard}>
-                  <Text style={styles.sourceSummaryTitle}>File Details</Text>
-                  <Text style={styles.sourceSummaryLine}>File Name: {result.fileName}</Text>
-                  <Text style={styles.sourceSummaryLine}>Language: {activeLangSpec.name}</Text>
-                  <Text style={styles.sourceSummaryLine}>Lines: {codeLines.length}</Text>
+            <View style={styles.previewTabsRow}>
+              <TouchableOpacity
+                style={[styles.previewTabBtn, previewTab === 'preview' && styles.previewTabActive]}
+                onPress={() => setPreviewTab('preview')}
+              >
+                <Text
+                  style={[styles.previewTabText, previewTab === 'preview' && styles.previewTabTextActive]}
+                >
+                  {activeLangSpec.previewMode === 'html' ? 'Live UI Render' : 'Console Output'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.previewTabBtn, previewTab === 'notes' && styles.previewTabActive]}
+                onPress={() => setPreviewTab('notes')}
+              >
+                <Text style={[styles.previewTabText, previewTab === 'notes' && styles.previewTabTextActive]}>
+                  Architecture & Notes
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {previewTab === 'preview' ? (
+              activeLangSpec.previewMode === 'html' ? (
+                <View style={styles.webViewWrap}>
+                  <WebView
+                    originWhitelist={['*']}
+                    source={{ html: result.code }}
+                    javaScriptEnabled
+                    domStorageEnabled
+                    style={styles.flex}
+                  />
+                </View>
+              ) : (
+                <ScrollView style={styles.consoleScroll} contentContainerStyle={styles.consoleContent}>
+                  {activeLangSpec.previewMode === 'js' && (
+                    <View style={{ height: 0, width: 0, overflow: 'hidden' }}>
+                      <WebView
+                        originWhitelist={['*']}
+                        source={{ html: buildJsSandboxHtml(result.code) }}
+                        javaScriptEnabled
+                        onMessage={(event) => {
+                          try {
+                            const data = JSON.parse(event.nativeEvent.data);
+                            if (data?.output) {
+                              setLiveJsOutput(String(data.output));
+                            }
+                          } catch {}
+                        }}
+                      />
+                    </View>
+                  )}
+
+                  <View style={styles.consoleCard}>
+                    <View style={styles.consoleCardTop}>
+                      <View style={styles.consoleDotsRow}>
+                        <View style={[styles.consoleDot, { backgroundColor: '#EF4444' }]} />
+                        <View style={[styles.consoleDot, { backgroundColor: '#F59E0B' }]} />
+                        <View style={[styles.consoleDot, { backgroundColor: '#10B981' }]} />
+                        <Text style={styles.consoleHeading}>
+                          {activeLangSpec.previewMode === 'js' ? 'LIVE JS EXECUTION' : `${activeLangSpec.name.toUpperCase()} OUTPUT`}
+                        </Text>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => {
+                          const out = liveJsOutput || result.output || '(No output available)';
+                          copyToClipboard(out, 'Output');
+                          setCopiedOutput(true);
+                          setTimeout(() => setCopiedOutput(false), 1800);
+                        }}
+                      >
+                        <Text style={styles.consoleCopyText}>{copiedOutput ? '✓ Copied' : 'Copy'}</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={styles.consoleStdout} selectable>
+                      {liveJsOutput || result.output || 'Execution ready.'}
+                    </Text>
+                  </View>
+
+                  <View style={styles.sourceSummaryCard}>
+                    <Text style={styles.sourceSummaryTitle}>File Details</Text>
+                    <Text style={styles.sourceSummaryLine}>File Name: {result.fileName}</Text>
+                    <Text style={styles.sourceSummaryLine}>Language: {activeLangSpec.name}</Text>
+                    <Text style={styles.sourceSummaryLine}>Lines: {codeLines.length}</Text>
+                  </View>
+                </ScrollView>
+              )
+            ) : (
+              <ScrollView style={styles.consoleScroll} contentContainerStyle={styles.consoleContent}>
+                <View style={styles.notesCard}>
+                  <Text style={styles.notesTitle}>How This {activeLangSpec.name} Solution Works</Text>
+                  <Text style={styles.notesBody} selectable>
+                    {result.explanation || activeLangSpec.starterExplanation}
+                  </Text>
                 </View>
               </ScrollView>
-            )
-          ) : (
-            <ScrollView style={styles.consoleScroll} contentContainerStyle={styles.consoleContent}>
-              <View style={styles.notesCard}>
-                <Text style={styles.notesTitle}>How This {activeLangSpec.name} Solution Works</Text>
-                <Text style={styles.notesBody} selectable>
-                  {result.explanation || activeLangSpec.starterExplanation}
-                </Text>
-              </View>
-            </ScrollView>
-          )}
+            )}
 
-          <View style={styles.previewFooterRow}>
-            <TouchableOpacity style={styles.downloadBtn} onPress={handleDownload} activeOpacity={0.85}>
-              <Text style={styles.downloadBtnIcon}>↓</Text>
-              <Text style={styles.downloadBtnText}>Download .{activeLangSpec.ext}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.previewBtn}
-              onPress={() => shareCodeSnippet(result.fileName, result.code)}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.previewBtnText}>Share Code</Text>
-            </TouchableOpacity>
-          </View>
-        </SafeAreaView>
+            <View style={styles.previewFooterRow}>
+              <TouchableOpacity style={styles.downloadBtn} onPress={handleDownload} activeOpacity={0.85}>
+                <Text style={styles.downloadBtnIcon}>↓</Text>
+                <Text style={styles.downloadBtnText}>Download .{activeLangSpec.ext}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.previewBtn}
+                onPress={() => shareCodeSnippet(result.fileName, result.code)}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.previewBtnText}>Share Code</Text>
+              </TouchableOpacity>
+            </View>
+          </SafeAreaView>
         ) : null}
       </Modal>
     </SafeAreaView>
@@ -726,69 +718,24 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   screen: {
     flex: 1,
-    backgroundColor: '#F6F4FB',
-  },
-  topBar: {
-    height: 50,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-  },
-  topIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#E8E3F5',
-  },
-  topBackArrow: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#1E1B4B',
-  },
-  topBarBrand: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#1E1B4B',
-  },
-  topResetBtn: {
-    paddingHorizontal: 12,
-    height: 34,
-    borderRadius: 11,
-    backgroundColor: '#EDE9FE',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topResetText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#6D28D9',
+    backgroundColor: TOOL_THEME.bg,
   },
   scrollContent: {
-    paddingHorizontal: 14,
-    paddingTop: 4,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 24,
     gap: 12,
   },
 
-  // HERO BANNER CARD
   heroCard: {
-    minHeight: 146,
+    minHeight: 142,
     paddingVertical: 16,
-    borderRadius: 22,
-    backgroundColor: '#ECE4FF',
+    borderRadius: 20,
+    backgroundColor: TOOL_THEME.violetLight,
     overflow: 'hidden',
     position: 'relative',
     borderWidth: 1,
-    borderColor: '#DDD2FA',
-    shadowColor: '#6D28D9',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.1,
-    shadowRadius: 14,
-    elevation: 4,
+    borderColor: TOOL_THEME.violetBorder,
     justifyContent: 'center',
   },
   heroArtwork: {
@@ -805,7 +752,7 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     width: '54%',
-    backgroundColor: 'rgba(241, 235, 255, 0.85)',
+    backgroundColor: 'rgba(245, 243, 255, 0.88)',
   },
   heroContent: {
     paddingHorizontal: 16,
@@ -817,54 +764,37 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
   },
   heroTitleDark: {
-    color: '#111827',
+    color: TOOL_THEME.textPrimary,
   },
   heroTitlePurple: {
-    color: '#6D28D9',
+    color: TOOL_THEME.violet,
   },
   heroSubtitle: {
     marginTop: 5,
     fontSize: 12,
     lineHeight: 17,
-    color: '#4B5563',
+    color: TOOL_THEME.textSecondary,
     fontWeight: '500',
   },
   heroAccentLine: {
     marginTop: 10,
-    width: 84,
+    width: 80,
     height: 3.5,
     borderRadius: 99,
-    backgroundColor: '#7C3AED',
+    backgroundColor: TOOL_THEME.violet,
     transform: [{ rotate: '-2.5deg' }],
   },
-  generatingCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    paddingVertical: 18,
-    borderWidth: 1,
-    borderColor: '#E7E1F6',
-  },
-  generatingCardText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#5B21B6',
-  },
 
-  // LANGUAGE SELECTOR
   langSelectorCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
+    backgroundColor: TOOL_THEME.card,
+    borderRadius: 16,
     paddingVertical: 11,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: '#E7E1F6',
-    shadowColor: '#1E1B4B',
+    borderColor: TOOL_THEME.border,
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.04,
     shadowRadius: 8,
@@ -887,7 +817,7 @@ const styles = StyleSheet.create({
   },
   langSelectorLabel: {
     fontSize: 12,
-    color: '#64748B',
+    color: TOOL_THEME.textMuted,
     fontWeight: '500',
   },
   langValueRow: {
@@ -899,10 +829,10 @@ const styles = StyleSheet.create({
   langSelectorValue: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#0F172A',
+    color: TOOL_THEME.textPrimary,
   },
   extPill: {
-    backgroundColor: '#F3EEFF',
+    backgroundColor: TOOL_THEME.violetLight,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6,
@@ -910,178 +840,81 @@ const styles = StyleSheet.create({
   extPillText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#6D28D9',
+    color: TOOL_THEME.violet,
   },
   chevronCircle: {
     width: 30,
     height: 30,
-    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
   chevronText: {
     fontSize: 20,
-    color: '#475569',
+    color: TOOL_THEME.textSecondary,
     marginTop: -6,
   },
 
-  // DESCRIBE PROMPT CARD
-  promptCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 15,
+  emptyStageBox: {
+    marginTop: 4,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: TOOL_THEME.surface,
     borderWidth: 1,
-    borderColor: '#E7E1F6',
-    shadowColor: '#1E1B4B',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
+    borderColor: TOOL_THEME.border,
+    gap: 10,
   },
-  promptHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-  },
-  promptHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  pencilBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    backgroundColor: '#F3EEFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pencilGlyph: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#6D28D9',
-  },
-  promptTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#111827',
-  },
-  voicePill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 99,
-    backgroundColor: '#F5F3FF',
-    borderWidth: 1,
-    borderColor: '#DDD6FE',
-  },
-  voicePillActive: {
-    backgroundColor: '#FEE2E2',
-    borderColor: '#FCA5A5',
-  },
-  voicePillText: {
-    fontSize: 11.5,
+  quickTitle: {
+    fontSize: 12.5,
     fontWeight: '700',
-    color: '#6D28D9',
+    color: TOOL_THEME.textMuted,
   },
-  voicePillTextActive: {
-    color: '#DC2626',
-  },
-  promptInput: {
-    minHeight: 72,
-    maxHeight: 140,
-    fontSize: 15,
-    lineHeight: 22,
-    color: '#0F172A',
-    padding: 0,
-  },
-  promptFooterRow: {
+  ideaWrap: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 8,
+    flexWrap: 'wrap',
     gap: 8,
-  },
-  ideaChipsRow: {
-    gap: 6,
-    paddingRight: 8,
   },
   ideaChip: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: '#F8FAFC',
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: TOOL_THEME.violetBorder,
   },
   ideaChipText: {
-    fontSize: 11.5,
-    color: '#475569',
-    fontWeight: '600',
-  },
-  charCount: {
-    fontSize: 12,
-    color: '#94A3B8',
+    fontSize: 12.5,
+    color: TOOL_THEME.violetText,
     fontWeight: '600',
   },
 
-  // GENERATE BUTTON
-  generateBtnOuter: {
-    height: 52,
-    borderRadius: 18,
-    backgroundColor: '#6D28D9',
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-    shadowColor: '#5B21B6',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.28,
-    shadowRadius: 14,
-    elevation: 6,
-  },
-  generateBtnHighlight: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: '46%',
-    backgroundColor: 'rgba(139, 92, 246, 0.38)',
-  },
-  generateBtnDisabled: {
-    opacity: 0.72,
-  },
-  generateBtnRow: {
+  generatingCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: TOOL_THEME.surface,
+    borderRadius: 16,
+    paddingVertical: 18,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.violetBorder,
   },
-  sparkleGlyph: {
-    fontSize: 16,
-    color: '#FFFFFF',
-  },
-  generateBtnText: {
-    fontSize: 16.5,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  arrowGlyph: {
-    fontSize: 18,
+  generatingCardText: {
+    fontSize: 14,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: TOOL_THEME.violetText,
   },
 
-  // GENERATED CODE CARD
   outputCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: TOOL_THEME.card,
     borderRadius: 20,
     padding: 15,
     borderWidth: 1,
-    borderColor: '#E7E1F6',
-    shadowColor: '#1E1B4B',
+    borderColor: TOOL_THEME.border,
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
+    shadowOpacity: 0.05,
     shadowRadius: 12,
-    elevation: 3,
+    elevation: 2,
   },
   outputHeaderRow: {
     flexDirection: 'row',
@@ -1099,24 +932,12 @@ const styles = StyleSheet.create({
   codeBracketIcon: {
     fontSize: 16,
     fontWeight: '900',
-    color: '#6D28D9',
+    color: TOOL_THEME.violet,
   },
   outputTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#111827',
-  },
-  fileChip: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
-    maxWidth: 110,
-  },
-  fileChipText: {
-    fontSize: 11,
-    color: '#475569',
-    fontWeight: '600',
+    color: TOOL_THEME.textPrimary,
   },
   readyPill: {
     flexDirection: 'row',
@@ -1128,7 +949,7 @@ const styles = StyleSheet.create({
     borderRadius: 99,
   },
   readyPillBusy: {
-    backgroundColor: '#EDE9FE',
+    backgroundColor: TOOL_THEME.violetPill,
   },
   readyCheckCircle: {
     width: 16,
@@ -1139,7 +960,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   readyCheckBusy: {
-    backgroundColor: '#7C3AED',
+    backgroundColor: TOOL_THEME.violet,
   },
   readyCheckMark: {
     color: '#FFFFFF',
@@ -1152,10 +973,9 @@ const styles = StyleSheet.create({
     color: '#15803D',
   },
   readyTextBusy: {
-    color: '#6D28D9',
+    color: TOOL_THEME.violet,
   },
 
-  // DARK CODE VIEWER
   codeEditorShell: {
     backgroundColor: '#131926',
     borderRadius: 16,
@@ -1239,23 +1059,23 @@ const styles = StyleSheet.create({
   outputStrip: {
     marginTop: 10,
     borderRadius: 12,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: TOOL_THEME.surface,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: TOOL_THEME.border,
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
   outputStripLabel: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#6D28D9',
+    color: TOOL_THEME.violet,
     letterSpacing: 0.9,
     marginBottom: 2,
   },
   outputStripText: {
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
     fontSize: 12,
-    color: '#0F172A',
+    color: TOOL_THEME.textPrimary,
     lineHeight: 17,
   },
   downloadBanner: {
@@ -1273,7 +1093,6 @@ const styles = StyleSheet.create({
     color: '#047857',
   },
 
-  // BOTTOM ACTIONS
   actionRow: {
     flexDirection: 'row',
     gap: 10,
@@ -1283,9 +1102,9 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 46,
     borderRadius: 14,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: TOOL_THEME.violetLight,
     borderWidth: 1.5,
-    borderColor: '#DDD6FE',
+    borderColor: TOOL_THEME.violetBorder,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1294,23 +1113,23 @@ const styles = StyleSheet.create({
   downloadBtnIcon: {
     fontSize: 16,
     fontWeight: '900',
-    color: '#6D28D9',
+    color: TOOL_THEME.violet,
   },
   downloadBtnText: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#6D28D9',
+    color: TOOL_THEME.violet,
   },
   previewBtn: {
     flex: 1,
     height: 46,
     borderRadius: 14,
-    backgroundColor: '#5B21B6',
+    backgroundColor: TOOL_THEME.violet,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    shadowColor: '#5B21B6',
+    shadowColor: TOOL_THEME.violet,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.22,
     shadowRadius: 8,
@@ -1326,10 +1145,9 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 
-  // LANGUAGE PICKER SHEET
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    backgroundColor: 'rgba(15, 23, 42, 0.42)',
     justifyContent: 'flex-end',
   },
   sheetContainer: {
@@ -1357,15 +1175,24 @@ const styles = StyleSheet.create({
   sheetTitle: {
     fontSize: 17,
     fontWeight: '800',
-    color: '#0F172A',
+    color: TOOL_THEME.textPrimary,
+    marginBottom: 10,
   },
   sheetClose: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#6D28D9',
+    color: TOOL_THEME.violet,
   },
   langListScroll: {
     maxHeight: 460,
+  },
+  sheetIdeasList: {
+    gap: 8,
+  },
+  ideaOptionText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: TOOL_THEME.textPrimary,
   },
   langOptionRow: {
     flexDirection: 'row',
@@ -1379,7 +1206,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   langOptionRowActive: {
-    backgroundColor: '#F5F3FF',
+    backgroundColor: TOOL_THEME.violetLight,
     borderColor: '#C4B5FD',
   },
   langOptionLogoBox: {
@@ -1405,7 +1232,7 @@ const styles = StyleSheet.create({
   langOptionName: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#0F172A',
+    color: TOOL_THEME.textPrimary,
   },
   langOptionExtPill: {
     backgroundColor: '#F1F5F9',
@@ -1416,18 +1243,18 @@ const styles = StyleSheet.create({
   langOptionExtText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#475569',
+    color: TOOL_THEME.textSecondary,
   },
   langOptionTagline: {
     marginTop: 2,
     fontSize: 12,
-    color: '#64748B',
+    color: TOOL_THEME.textMuted,
   },
   langOptionCheck: {
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: '#6D28D9',
+    backgroundColor: TOOL_THEME.violet,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1437,10 +1264,9 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
-  // PREVIEW MODAL
   previewScreen: {
     flex: 1,
-    backgroundColor: '#F8F7FC',
+    backgroundColor: '#FFFFFF',
   },
   previewHeader: {
     flexDirection: 'row',
@@ -1450,7 +1276,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: '#E8E3F5',
+    borderBottomColor: TOOL_THEME.border,
   },
   previewTitleRow: {
     flexDirection: 'row',
@@ -1464,23 +1290,25 @@ const styles = StyleSheet.create({
   previewHeaderTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#0F172A',
+    color: TOOL_THEME.textPrimary,
   },
   previewHeaderSub: {
     fontSize: 12,
-    color: '#64748B',
+    color: TOOL_THEME.textMuted,
     fontWeight: '600',
   },
   previewCloseBtn: {
-    backgroundColor: '#EDE9FE',
+    backgroundColor: TOOL_THEME.violetLight,
     paddingHorizontal: 14,
     paddingVertical: 7,
-    borderRadius: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.violetBorder,
   },
   previewCloseText: {
     fontSize: 13.5,
     fontWeight: '800',
-    color: '#6D28D9',
+    color: TOOL_THEME.violet,
   },
   previewTabsRow: {
     flexDirection: 'row',
@@ -1490,21 +1318,21 @@ const styles = StyleSheet.create({
   previewTabBtn: {
     flex: 1,
     height: 38,
-    borderRadius: 10,
-    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    backgroundColor: TOOL_THEME.surface,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: TOOL_THEME.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   previewTabActive: {
-    backgroundColor: '#6D28D9',
-    borderColor: '#6D28D9',
+    backgroundColor: TOOL_THEME.violet,
+    borderColor: TOOL_THEME.violet,
   },
   previewTabText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#475569',
+    color: TOOL_THEME.textSecondary,
   },
   previewTabTextActive: {
     color: '#FFFFFF',
@@ -1515,7 +1343,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#DDD6FE',
+    borderColor: TOOL_THEME.violetBorder,
     backgroundColor: '#FFFFFF',
   },
   consoleScroll: {
@@ -1565,41 +1393,41 @@ const styles = StyleSheet.create({
     color: '#6EE7B7',
   },
   sourceSummaryCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: TOOL_THEME.surface,
     borderRadius: 14,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: TOOL_THEME.border,
     gap: 4,
   },
   sourceSummaryTitle: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#0F172A',
+    color: TOOL_THEME.textPrimary,
     marginBottom: 2,
   },
   sourceSummaryLine: {
     fontSize: 13,
-    color: '#475569',
+    color: TOOL_THEME.textSecondary,
     fontWeight: '500',
   },
   notesCard: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: TOOL_THEME.surface,
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: TOOL_THEME.border,
   },
   notesTitle: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#0F172A',
+    color: TOOL_THEME.textPrimary,
     marginBottom: 8,
   },
   notesBody: {
     fontSize: 14,
     lineHeight: 22,
-    color: '#334155',
+    color: TOOL_THEME.textSecondary,
   },
   previewFooterRow: {
     flexDirection: 'row',
@@ -1608,6 +1436,6 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#E8E3F5',
+    borderTopColor: TOOL_THEME.border,
   },
 });

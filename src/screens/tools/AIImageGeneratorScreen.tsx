@@ -13,7 +13,6 @@ import {
   StatusBar,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -23,21 +22,22 @@ import { useSpeechToText } from '../../hooks/useSpeechToText';
 import { useAuth } from '../../store/AuthContext';
 import { copyToClipboard } from '../../utils/clipboard';
 import { downloadImageAsset } from '../../utils/codeFileExport';
+import {
+  ICON_DOWNLOAD,
+  ICON_SPARKLES,
+  TOOL_THEME,
+  ToolBottomInputBar,
+  ToolTopBar,
+} from './AiToolChrome';
 
-const GLASS_BACKDROP: ImageSourcePropType = require('../../assets/glass-icons/glass_backdrop.jpg');
-const ICON_MIC: ImageSourcePropType = require('../../assets/glass-icons/mic.png');
-const ICON_PLUS: ImageSourcePropType = require('../../assets/glass-icons/plus.png');
-const ICON_SPARKLES: ImageSourcePropType = require('../../assets/glass-icons/sparkles.png');
 const ICON_PALETTE: ImageSourcePropType = require('../../assets/glass-icons/palette.png');
 const ICON_RATIO: ImageSourcePropType = require('../../assets/glass-icons/ratio.png');
-const ICON_DOWNLOAD: ImageSourcePropType = require('../../assets/glass-icons/download.png');
 
 interface StylePreset {
   id: string;
   label: string;
   tagline: string;
   orbColor: string;
-  accentTint: string;
 }
 
 interface AspectSpec {
@@ -50,12 +50,12 @@ interface AspectSpec {
 }
 
 const STYLE_PRESETS: StylePreset[] = [
-  { id: 'Photorealistic', label: 'Photorealistic', tagline: 'DSLR studio depth & realism', orbColor: '#6366F1', accentTint: '#E0E7FF' },
-  { id: '3D Render', label: '3D Render', tagline: 'Octane glossy glass & depth', orbColor: '#0EA5E9', accentTint: '#E0F2FE' },
-  { id: 'Anime', label: 'Anime', tagline: 'Vibrant illustrated frames', orbColor: '#EC4899', accentTint: '#FCE7F3' },
-  { id: 'Cyberpunk', label: 'Cyberpunk', tagline: 'Neon lights & synth haze', orbColor: '#8B5CF6', accentTint: '#EDE9FE' },
-  { id: 'Cinematic', label: 'Cinematic', tagline: '35mm film color grade', orbColor: '#F59E0B', accentTint: '#FEF3C7' },
-  { id: 'Digital Art', label: 'Digital Art', tagline: 'Detailed concept painting', orbColor: '#10B981', accentTint: '#D1FAE5' },
+  { id: 'Photorealistic', label: 'Photorealistic', tagline: 'DSLR studio depth & realism', orbColor: '#6D28D9' },
+  { id: '3D Render', label: '3D Render', tagline: 'Octane glossy render & depth', orbColor: '#0EA5E9' },
+  { id: 'Anime', label: 'Anime', tagline: 'Vibrant illustrated frames', orbColor: '#EC4899' },
+  { id: 'Cyberpunk', label: 'Cyberpunk', tagline: 'Neon lights & synth glow', orbColor: '#8B5CF6' },
+  { id: 'Cinematic', label: 'Cinematic', tagline: '35mm film color grade', orbColor: '#F59E0B' },
+  { id: 'Digital Art', label: 'Digital Art', tagline: 'Detailed concept painting', orbColor: '#10B981' },
 ];
 
 const ASPECT_RATIOS: AspectSpec[] = [
@@ -66,10 +66,10 @@ const ASPECT_RATIOS: AspectSpec[] = [
 ];
 
 const PROMPT_IDEAS = [
-  'Futuristic electric supercar glowing in soft rain at twilight',
-  'Minimalist frosted glass astronaut floating in pastel space',
-  'Serene mountain lake cabin at sunrise with warm mist reflections',
-  'Ultra-detailed studio product shot of transparent glass headphones',
+  'Futuristic electric supercar in neon rain',
+  'Minimalist 3D astronaut floating in space',
+  'Serene mountain cabin at golden sunrise',
+  'Studio product shot of sleek headphones',
 ];
 
 export const AIImageGeneratorScreen = ({ navigation }: any) => {
@@ -142,7 +142,7 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
     stopListening();
     const cleanPrompt = prompt.trim();
     if (!cleanPrompt) {
-      Alert.alert('Describe Your Image', 'Enter a visual prompt or tap the microphone icon to speak.');
+      Alert.alert('Describe Your Image', 'Enter a visual prompt below or tap the mic icon to speak.');
       return;
     }
 
@@ -189,11 +189,12 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
     if (!generatedImage?.imageUrl || downloading) return;
     setDownloading(true);
     try {
-      const slug = generatedImage.prompt
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '_')
-        .replace(/^_|_$/g, '')
-        .slice(0, 24) || 'crackwithai_art';
+      const slug =
+        generatedImage.prompt
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_|_$/g, '')
+          .slice(0, 24) || 'crackwithai_art';
       const saved = await downloadImageAsset({
         imageUrl: generatedImage.imageUrl,
         fileName: `${slug}_${Date.now()}.jpg`,
@@ -213,13 +214,6 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
     }
   };
 
-  const handleCopyUrl = () => {
-    if (!generatedImage?.imageUrl) return;
-    copyToClipboard(generatedImage.imageUrl, 'Image Link');
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 1800);
-  };
-
   const handleReset = () => {
     stopListening();
     setPrompt('');
@@ -229,291 +223,228 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
   };
 
   return (
-    <View style={styles.root}>
-      <StatusBar translucent backgroundColor="transparent" barStyle="dark-content" />
+    <SafeAreaView style={styles.screen} edges={['top']}>
+      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
 
-      {/* FROSTED LIQUID GLASS BACKGROUND */}
-      <Image
-        source={GLASS_BACKDROP}
-        style={StyleSheet.absoluteFillObject}
-        resizeMode="cover"
-        blurRadius={Platform.OS === 'ios' ? 14 : 6}
+      <ToolTopBar
+        title="AI Image Studio"
+        onBack={handleGoBack}
+        onReset={handleReset}
       />
-      <View pointerEvents="none" style={styles.glassCanvasVeil} />
 
-      <SafeAreaView style={styles.flex} edges={['top']}>
-        {/* MINIMAL GLASS TOP BAR */}
-        <View style={styles.topGlassBar}>
-          <TouchableOpacity style={styles.topGlassCircle} onPress={handleGoBack} activeOpacity={0.8}>
-            <Text style={styles.topBackArrow}>‹</Text>
-          </TouchableOpacity>
-
-          <View style={styles.topGlassBadge}>
-            <Text style={styles.topGlassBadgeText}>AI Image Studio</Text>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          ref={scrollViewRef}
+          style={styles.flex}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* EDITORIAL GREETING */}
+          <View style={styles.greetingCard}>
+            <View style={styles.greetingRow}>
+              <Text style={styles.greetingHello}>Hello, </Text>
+              <View style={styles.avatarRing}>
+                {userAvatarUri ? (
+                  <Image source={{ uri: userAvatarUri }} style={styles.avatarImg} />
+                ) : (
+                  <Text style={styles.avatarLetter}>{firstName.charAt(0).toUpperCase()}</Text>
+                )}
+              </View>
+              <Text style={styles.greetingName} numberOfLines={1}>
+                {' '}{firstName}
+              </Text>
+            </View>
+            <Text style={styles.greetingSub}>
+              Pick a style and canvas size, then describe your visual below.
+            </Text>
           </View>
 
-          <TouchableOpacity style={styles.topGlassPill} onPress={handleReset} activeOpacity={0.8}>
-            <Text style={styles.topGlassPillText}>Reset</Text>
-          </TouchableOpacity>
-        </View>
-
-        <KeyboardAvoidingView
-          style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
-        >
-          <ScrollView
-            ref={scrollViewRef}
-            style={styles.flex}
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-          >
-            {/* GREETING SECTION MATCHING GLASS MOCKUP */}
-            <View style={styles.greetingBlock}>
-              <View style={styles.greetingRow}>
-                <Text style={styles.greetingHello}>Hello, </Text>
-                <View style={styles.avatarRing}>
-                  {userAvatarUri ? (
-                    <Image source={{ uri: userAvatarUri }} style={styles.avatarImage} />
-                  ) : (
-                    <Text style={styles.avatarMonogram}>{firstName.charAt(0).toUpperCase()}</Text>
-                  )}
+          {/* 2-COLUMN WHITE STUDIO CONTROLS */}
+          <View style={styles.bentoRow}>
+            <TouchableOpacity
+              style={styles.studioTile}
+              onPress={() => setStyleModalOpen(true)}
+              activeOpacity={0.85}
+            >
+              <View style={styles.tileTopRow}>
+                <Text style={styles.tileLabel}>Art Style</Text>
+                <View style={styles.tileIconBadge}>
+                  <Image source={ICON_PALETTE} style={styles.tileIconImg} resizeMode="contain" />
                 </View>
-                <Text style={styles.greetingName} numberOfLines={1}>
-                  {' '}{firstName}
+              </View>
+
+              <Text style={styles.tilePrimaryVal} numberOfLines={1}>
+                {selectedStyle.label}
+              </Text>
+
+              <View style={styles.tileFooterTag}>
+                <View style={[styles.orbDot, { backgroundColor: selectedStyle.orbColor }]} />
+                <Text style={styles.tileFooterText}>Tap to change</Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.studioTile}
+              onPress={() => setRatioModalOpen(true)}
+              activeOpacity={0.85}
+            >
+              <View style={styles.tileTopRow}>
+                <Text style={styles.tileLabel}>Canvas Ratio</Text>
+                <View style={styles.tileIconBadge}>
+                  <Image source={ICON_RATIO} style={styles.tileIconImg} resizeMode="contain" />
+                </View>
+              </View>
+
+              <Text style={styles.tilePrimaryVal}>{selectedRatio.id}</Text>
+
+              <View style={styles.tileFooterTag}>
+                <View style={styles.greenDot} />
+                <Text style={styles.tileFooterText}>
+                  {selectedRatio.shortLabel} • 8K
                 </Text>
               </View>
-              <Text style={styles.greetingSub}>Your visual studio for today</Text>
-            </View>
+            </TouchableOpacity>
+          </View>
 
-            {/* TWO FROSTED BENTO GLASS CARDS */}
-            <View style={styles.bentoRow}>
-              {/* LEFT GLASS TILE: STYLE PRESET */}
-              <TouchableOpacity
-                style={styles.glassTileLeft}
-                onPress={() => setStyleModalOpen(true)}
-                activeOpacity={0.86}
-              >
-                <View style={styles.tileTopRow}>
-                  <Text style={styles.tileHeading}>Art Style</Text>
-                  <View style={styles.tileMiniGlassIcon}>
-                    <Image source={ICON_PALETTE} style={styles.tileMiniIconImg} resizeMode="contain" />
-                  </View>
-                </View>
-
-                <Text style={styles.tileBodyMuted}>
-                  Active preset:{'\n'}
-                  <Text style={styles.tileBodyStrong}>{selectedStyle.label}</Text>
-                </Text>
-
-                <View style={styles.orbDecorRow}>
-                  <View style={styles.glassOrbRing}>
-                    <View style={[styles.glassOrbDot, { backgroundColor: selectedStyle.orbColor }]} />
-                  </View>
-                  <View style={styles.glassOrbSolid}>
-                    <Text style={styles.glassOrbTag}>8K</Text>
-                  </View>
-                </View>
-              </TouchableOpacity>
-
-              {/* RIGHT GLASS TILE: CANVAS RATIO & QUALITY */}
-              <TouchableOpacity
-                style={styles.glassTileRight}
-                onPress={() => setRatioModalOpen(true)}
-                activeOpacity={0.86}
-              >
-                <View style={styles.iridescentWarmGlow} />
-                <View style={styles.tileTopRow}>
-                  <Text style={styles.tileHeading}>Canvas{'\n'}Aspect Ratio</Text>
-                  <View style={styles.tileMiniGlassIcon}>
-                    <Image source={ICON_RATIO} style={styles.tileMiniIconImg} resizeMode="contain" />
-                  </View>
-                </View>
-
-                <Text style={styles.tileBigValue}>{selectedRatio.id}</Text>
-
-                <View style={styles.innerFloatCard}>
-                  <View style={styles.innerFloatHeader}>
-                    <Text style={styles.innerFloatTitle}>{selectedRatio.shortLabel}</Text>
-                    <View style={styles.greenDot} />
-                  </View>
-                  <Text style={styles.innerFloatSub} numberOfLines={1}>
-                    {selectedRatio.width}×{selectedRatio.height}px
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            </View>
-
-            {/* PAGE INDICATOR DOT JUST LIKE MOCKUP */}
-            {!generatedImage && !generating && (
-              <View style={styles.dotIndicatorRow}>
-                <View style={styles.dotIndicatorActive} />
-              </View>
-            )}
-
-            {/* LOADING GLASS CARD WHEN GENERATING */}
-            {generating && (
-              <View style={styles.glassStatusCard}>
-                <ActivityIndicator size="small" color="#4F46E5" />
-                <View style={styles.flex}>
-                  <Text style={styles.glassStatusTitle}>Creating {selectedStyle.label} Artwork</Text>
-                  <Text style={styles.glassStatusSub}>Rendering {selectedRatio.id} high-resolution canvas...</Text>
-                </View>
-              </View>
-            )}
-
-            {/* GENERATED IMAGE GLASS STAGE (SHOWN ONLY AFTER GENERATE) */}
-            {generatedImage && (
-              <View style={styles.resultGlassCard}>
-                <View style={styles.resultTopMeta}>
-                  <View style={styles.resultMetaPill}>
-                    <Text style={styles.resultMetaPillText}>{generatedImage.styleName}</Text>
-                  </View>
-                  <TouchableOpacity onPress={() => setFullViewOpen(true)} activeOpacity={0.8}>
-                    <Text style={styles.resultExpandText}>Full View ↗</Text>
+          {/* QUICK VISUAL IDEAS (when idle) */}
+          {!generatedImage && !generating && (
+            <View style={styles.emptyStageBox}>
+              <Text style={styles.quickTitle}>Try an idea or speak below</Text>
+              <View style={styles.ideaWrap}>
+                {PROMPT_IDEAS.map((idea) => (
+                  <TouchableOpacity
+                    key={idea}
+                    style={styles.ideaChip}
+                    onPress={() => setPrompt(idea)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.ideaChipText}>{idea}</Text>
                   </TouchableOpacity>
-                </View>
+                ))}
+              </View>
+            </View>
+          )}
 
-                <TouchableOpacity
-                  style={styles.resultImageFrame}
-                  onPress={() => setFullViewOpen(true)}
-                  activeOpacity={0.92}
-                >
-                  <Image
-                    source={{ uri: generatedImage.imageUrl }}
-                    style={[styles.resultImage, { aspectRatio: generatedImage.ratioValue }]}
-                    resizeMode="cover"
-                    onLoadStart={() => setImageLoading(true)}
-                    onLoadEnd={() => setImageLoading(false)}
-                    onError={() => {
-                      setImageLoading(false);
-                      setImageFailed(true);
-                    }}
-                  />
-                  {imageLoading && (
-                    <View style={styles.imageSpinnerOverlay}>
-                      <ActivityIndicator size="large" color="#4F46E5" />
-                      <Text style={styles.imageSpinnerText}>Loading artwork...</Text>
-                    </View>
-                  )}
-                  {imageFailed && (
-                    <View style={styles.imageSpinnerOverlay}>
-                      <Text style={styles.imageErrorText}>Preview network slow — tap Regenerate</Text>
-                    </View>
-                  )}
+          {/* LOADING CARD */}
+          {generating && (
+            <View style={styles.generatingCard}>
+              <ActivityIndicator size="small" color={TOOL_THEME.violet} />
+              <View style={styles.flex}>
+                <Text style={styles.generatingTitle}>Creating {selectedStyle.label} Artwork</Text>
+                <Text style={styles.generatingSub}>
+                  Rendering {selectedRatio.id} canvas ({selectedRatio.width}×{selectedRatio.height})...
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {/* GENERATED IMAGE OUTPUT CARD */}
+          {generatedImage && (
+            <View style={styles.resultCard}>
+              <View style={styles.resultTopMeta}>
+                <View style={styles.resultStyleBadge}>
+                  <Text style={styles.resultStyleBadgeText}>{generatedImage.styleName}</Text>
+                </View>
+                <TouchableOpacity onPress={() => setFullViewOpen(true)} activeOpacity={0.8}>
+                  <Text style={styles.resultExpandText}>Full View ↗</Text>
                 </TouchableOpacity>
-
-                <Text style={styles.resultPromptText} numberOfLines={2}>
-                  “{generatedImage.prompt}”
-                </Text>
-
-                {Boolean(downloadNotice) && (
-                  <View style={styles.savedNoticeGlass}>
-                    <Text style={styles.savedNoticeText}>✓ {downloadNotice}</Text>
-                  </View>
-                )}
-
-                <View style={styles.resultActionRow}>
-                  <TouchableOpacity
-                    style={styles.resultGlassActionBtn}
-                    onPress={handleCopyUrl}
-                    activeOpacity={0.82}
-                  >
-                    <Text style={styles.resultGlassActionText}>
-                      {copiedLink ? '✓ Copied' : 'Copy Link'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.resultSaveBtn}
-                    onPress={handleSaveImage}
-                    disabled={downloading}
-                    activeOpacity={0.86}
-                  >
-                    {downloading ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
-                    ) : (
-                      <>
-                        <Image
-                          source={ICON_DOWNLOAD}
-                          style={styles.saveIconWhite}
-                          resizeMode="contain"
-                        />
-                        <Text style={styles.resultSaveBtnText}>Download</Text>
-                      </>
-                    )}
-                  </TouchableOpacity>
-                </View>
               </View>
-            )}
-          </ScrollView>
-
-          {/* BOTTOM FLOATING LIQUID GLASS INPUT + VOICE DOCK */}
-          <View style={[styles.dockWrapper, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-            {isListening && (
-              <View style={styles.listeningBannerPill}>
-                <View style={styles.listeningPulseDot} />
-                <Text style={styles.listeningBannerText}>Listening... Tap mic again to stop</Text>
-              </View>
-            )}
-
-            <View style={styles.liquidGlassDock}>
-              <TouchableOpacity
-                style={styles.dockPlusCircle}
-                onPress={() => setIdeasModalOpen(true)}
-                activeOpacity={0.8}
-              >
-                <Image source={ICON_PLUS} style={styles.dockPlusIcon} resizeMode="contain" />
-              </TouchableOpacity>
-
-              <TextInput
-                style={styles.dockTextInput}
-                multiline
-                maxLength={500}
-                placeholder={isListening ? 'Speak your visual prompt...' : 'Describe your image...'}
-                placeholderTextColor="#475569"
-                value={prompt}
-                onChangeText={setPrompt}
-              />
 
               <TouchableOpacity
-                style={[styles.dockMicBtn, isListening && styles.dockMicBtnActive]}
-                onPress={toggleListening}
-                activeOpacity={0.82}
+                style={styles.resultImageFrame}
+                onPress={() => setFullViewOpen(true)}
+                activeOpacity={0.92}
               >
                 <Image
-                  source={ICON_MIC}
-                  style={[styles.dockMicIcon, isListening && styles.dockMicIconActive]}
-                  resizeMode="contain"
+                  source={{ uri: generatedImage.imageUrl }}
+                  style={[styles.resultImage, { aspectRatio: generatedImage.ratioValue }]}
+                  resizeMode="cover"
+                  onLoadStart={() => setImageLoading(true)}
+                  onLoadEnd={() => setImageLoading(false)}
+                  onError={() => {
+                    setImageLoading(false);
+                    setImageFailed(true);
+                  }}
                 />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.dockSendBtn,
-                  (!prompt.trim() || generating) && styles.dockSendBtnSoft,
-                ]}
-                onPress={handleGenerateImage}
-                disabled={generating}
-                activeOpacity={0.86}
-              >
-                {generating ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Image
-                    source={ICON_SPARKLES}
-                    style={styles.dockSparklesIcon}
-                    resizeMode="contain"
-                  />
+                {imageLoading && (
+                  <View style={styles.imageSpinnerOverlay}>
+                    <ActivityIndicator size="large" color={TOOL_THEME.violet} />
+                    <Text style={styles.imageSpinnerText}>Loading artwork...</Text>
+                  </View>
+                )}
+                {imageFailed && (
+                  <View style={styles.imageSpinnerOverlay}>
+                    <Text style={styles.imageErrorText}>Preview network slow — try regenerating</Text>
+                  </View>
                 )}
               </TouchableOpacity>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
 
-      {/* FROSTED STYLE PICKER SHEET */}
+              <Text style={styles.resultPromptText} numberOfLines={2}>
+                “{generatedImage.prompt}”
+              </Text>
+
+              {Boolean(downloadNotice) && (
+                <View style={styles.savedNoticeBanner}>
+                  <Text style={styles.savedNoticeText}>✓ {downloadNotice}</Text>
+                </View>
+              )}
+
+              <View style={styles.resultActionRow}>
+                <TouchableOpacity
+                  style={styles.copyLinkBtn}
+                  onPress={() => {
+                    copyToClipboard(generatedImage.imageUrl, 'Image Link');
+                    setCopiedLink(true);
+                    setTimeout(() => setCopiedLink(false), 1800);
+                  }}
+                  activeOpacity={0.82}
+                >
+                  <Text style={styles.copyLinkBtnText}>
+                    {copiedLink ? '✓ Copied' : 'Copy Link'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.downloadBtn}
+                  onPress={handleSaveImage}
+                  disabled={downloading}
+                  activeOpacity={0.86}
+                >
+                  {downloading ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Image source={ICON_DOWNLOAD} style={styles.downloadIconWhite} resizeMode="contain" />
+                      <Text style={styles.downloadBtnText}>Download</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </ScrollView>
+
+        {/* UNIFIED BOTTOM FLOATING WHITE/VIOLET INPUT BAR WITH MIC LOGO */}
+        <ToolBottomInputBar
+          value={prompt}
+          onChangeText={setPrompt}
+          placeholder="Describe your image..."
+          isListening={isListening}
+          onToggleListening={toggleListening}
+          onSubmit={handleGenerateImage}
+          loading={generating}
+          onPressPlus={() => setIdeasModalOpen(true)}
+          submitIcon={ICON_SPARKLES}
+          maxLength={500}
+          bottomInset={insets.bottom}
+        />
+      </KeyboardAvoidingView>
+
+      {/* STYLE PICKER MODAL */}
       <Modal
         visible={styleModalOpen}
         transparent
@@ -521,7 +452,7 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
         onRequestClose={() => setStyleModalOpen(false)}
       >
         <Pressable style={styles.sheetBackdrop} onPress={() => setStyleModalOpen(false)}>
-          <Pressable style={[styles.glassSheet, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+          <Pressable style={[styles.sheetCard, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>Select Art Style</Text>
             {STYLE_PRESETS.map((preset) => {
@@ -534,7 +465,6 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
                     setSelectedStyle(preset);
                     setStyleModalOpen(false);
                   }}
-                  activeOpacity={0.8}
                 >
                   <View style={[styles.sheetColorOrb, { backgroundColor: preset.orbColor }]} />
                   <View style={styles.flex}>
@@ -549,7 +479,7 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
         </Pressable>
       </Modal>
 
-      {/* FROSTED ASPECT RATIO SHEET */}
+      {/* RATIO PICKER MODAL */}
       <Modal
         visible={ratioModalOpen}
         transparent
@@ -557,7 +487,7 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
         onRequestClose={() => setRatioModalOpen(false)}
       >
         <Pressable style={styles.sheetBackdrop} onPress={() => setRatioModalOpen(false)}>
-          <Pressable style={[styles.glassSheet, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+          <Pressable style={[styles.sheetCard, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>Select Canvas Ratio</Text>
             {ASPECT_RATIOS.map((ratio) => {
@@ -570,7 +500,6 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
                     setSelectedRatio(ratio);
                     setRatioModalOpen(false);
                   }}
-                  activeOpacity={0.8}
                 >
                   <View style={styles.ratioPreviewFrameWrap}>
                     <View
@@ -588,9 +517,7 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
                   </View>
                   <View style={styles.flex}>
                     <Text style={styles.sheetOptionName}>{ratio.label}</Text>
-                    <Text style={styles.sheetOptionDesc}>
-                      {ratio.width} × {ratio.height} pixels
-                    </Text>
+                    <Text style={styles.sheetOptionDesc}>{ratio.width} × {ratio.height} pixels</Text>
                   </View>
                   {active && <Text style={styles.sheetCheck}>✓</Text>}
                 </TouchableOpacity>
@@ -600,7 +527,7 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
         </Pressable>
       </Modal>
 
-      {/* "+" PROMPT IDEAS & SHORTCUTS SHEET */}
+      {/* IDEAS MODAL */}
       <Modal
         visible={ideasModalOpen}
         transparent
@@ -608,7 +535,7 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
         onRequestClose={() => setIdeasModalOpen(false)}
       >
         <Pressable style={styles.sheetBackdrop} onPress={() => setIdeasModalOpen(false)}>
-          <Pressable style={[styles.glassSheet, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+          <Pressable style={[styles.sheetCard, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>Prompt Inspirations</Text>
             {PROMPT_IDEAS.map((idea) => (
@@ -619,7 +546,6 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
                   setPrompt(idea);
                   setIdeasModalOpen(false);
                 }}
-                activeOpacity={0.8}
               >
                 <Image source={ICON_SPARKLES} style={styles.ideaSparkleTint} resizeMode="contain" />
                 <Text style={styles.ideaPromptText}>{idea}</Text>
@@ -629,7 +555,7 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
         </Pressable>
       </Modal>
 
-      {/* FULL-SCREEN IMAGE VIEW MODAL */}
+      {/* FULL-SCREEN VIEW MODAL */}
       <Modal
         visible={fullViewOpen && Boolean(generatedImage)}
         transparent
@@ -652,82 +578,29 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
           )}
         </View>
       </Modal>
-    </View>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  root: {
+  flex: { flex: 1 },
+  screen: {
     flex: 1,
-    backgroundColor: '#CBD5E1',
+    backgroundColor: TOOL_THEME.bg,
   },
-  flex: {
-    flex: 1,
-  },
-  glassCanvasVeil: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(248, 250, 252, 0.14)',
-  },
-  topGlassBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingTop: 6,
-    paddingBottom: 8,
-  },
-  topGlassCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.44)',
-    borderWidth: 1.2,
-    borderColor: 'rgba(255, 255, 255, 0.78)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topBackArrow: {
-    fontSize: 24,
-    fontWeight: '600',
-    color: '#0F172A',
-    marginTop: -2,
-  },
-  topGlassBadge: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 99,
-    backgroundColor: 'rgba(255, 255, 255, 0.40)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.72)',
-  },
-  topGlassBadgeText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#1E293B',
-  },
-  topGlassPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 99,
-    backgroundColor: 'rgba(255, 255, 255, 0.42)',
-    borderWidth: 1.2,
-    borderColor: 'rgba(255, 255, 255, 0.78)',
-  },
-  topGlassPillText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-
   scrollContent: {
-    paddingHorizontal: 18,
-    paddingTop: 28,
+    paddingHorizontal: 16,
+    paddingTop: 14,
     paddingBottom: 24,
+    gap: 14,
   },
 
-  // GREETING BLOCK MATCHING MOCKUP
-  greetingBlock: {
-    marginBottom: 24,
+  greetingCard: {
+    borderRadius: 20,
+    padding: 16,
+    backgroundColor: TOOL_THEME.violetLight,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.violetBorder,
   },
   greetingRow: {
     flexDirection: 'row',
@@ -735,254 +608,172 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   greetingHello: {
-    fontSize: 30,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: -0.5,
-    textShadowColor: 'rgba(15, 23, 42, 0.22)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
+    fontSize: 23,
+    fontWeight: '800',
+    color: TOOL_THEME.textPrimary,
   },
   avatarRing: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: 'rgba(255, 255, 255, 0.75)',
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: TOOL_THEME.violet,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  avatarImage: {
+  avatarImg: {
     width: '100%',
     height: '100%',
   },
-  avatarMonogram: {
-    fontSize: 15,
+  avatarLetter: {
+    fontSize: 13,
     fontWeight: '800',
-    color: '#312E81',
+    color: '#FFFFFF',
   },
   greetingName: {
-    fontSize: 30,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: -0.5,
-    textShadowColor: 'rgba(15, 23, 42, 0.22)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 6,
+    fontSize: 23,
+    fontWeight: '900',
+    color: TOOL_THEME.violet,
   },
   greetingSub: {
-    marginTop: 4,
-    fontSize: 22,
-    fontWeight: '300',
-    color: 'rgba(255, 255, 255, 0.94)',
-    letterSpacing: -0.3,
-    textShadowColor: 'rgba(15, 23, 42, 0.16)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
+    marginTop: 5,
+    fontSize: 13,
+    lineHeight: 19,
+    color: TOOL_THEME.textSecondary,
+    fontWeight: '500',
   },
 
-  // BENTO FROSTED GLASS TILES
   bentoRow: {
     flexDirection: 'row',
     gap: 12,
   },
-  glassTileLeft: {
+  studioTile: {
     flex: 1,
-    minHeight: 196,
-    borderRadius: 26,
-    padding: 15,
-    backgroundColor: 'rgba(255, 255, 255, 0.44)',
-    borderWidth: 1.3,
-    borderColor: 'rgba(255, 255, 255, 0.78)',
-    shadowColor: '#334155',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.08,
-    shadowRadius: 20,
-    elevation: 4,
-    justifyContent: 'space-between',
-  },
-  glassTileRight: {
-    flex: 1,
-    minHeight: 196,
-    borderRadius: 26,
-    padding: 15,
-    backgroundColor: 'rgba(255, 255, 255, 0.50)',
-    borderWidth: 1.3,
-    borderColor: 'rgba(255, 255, 255, 0.84)',
-    shadowColor: '#334155',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.08,
-    shadowRadius: 20,
-    elevation: 4,
-    overflow: 'hidden',
-    justifyContent: 'space-between',
-  },
-  iridescentWarmGlow: {
-    position: 'absolute',
-    right: -24,
-    bottom: 12,
-    width: 110,
-    height: 110,
-    borderRadius: 55,
-    backgroundColor: 'rgba(251, 191, 36, 0.14)',
+    borderRadius: 18,
+    padding: 14,
+    backgroundColor: TOOL_THEME.card,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.border,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+    gap: 8,
   },
   tileTopRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 6,
   },
-  tileHeading: {
-    fontSize: 15,
+  tileLabel: {
+    fontSize: 12.5,
     fontWeight: '600',
-    color: '#0F172A',
-    lineHeight: 20,
+    color: TOOL_THEME.textMuted,
   },
-  tileMiniGlassIcon: {
+  tileIconBadge: {
     width: 28,
     height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.9)',
+    borderRadius: 10,
+    backgroundColor: TOOL_THEME.violetLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tileMiniIconImg: {
+  tileIconImg: {
     width: 16,
     height: 16,
   },
-  tileBodyMuted: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: '#475569',
-    marginTop: 6,
+  tilePrimaryVal: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: TOOL_THEME.textPrimary,
   },
-  tileBodyStrong: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  orbDecorRow: {
+  tileFooterTag: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 12,
+    gap: 6,
   },
-  glassOrbRing: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.78)',
-    backgroundColor: 'rgba(255, 255, 255, 0.24)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  glassOrbDot: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-  },
-  glassOrbSolid: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: 'rgba(255, 255, 255, 0.62)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.9)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  glassOrbTag: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#334155',
-  },
-  tileBigValue: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#0F172A',
-    marginTop: 4,
-  },
-  innerFloatCard: {
-    marginTop: 10,
-    borderRadius: 16,
-    padding: 11,
-    backgroundColor: 'rgba(255, 255, 255, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.96)',
-  },
-  innerFloatHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  innerFloatTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0F172A',
+  orbDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   greenDot: {
-    width: 7,
-    height: 7,
+    width: 8,
+    height: 8,
     borderRadius: 4,
     backgroundColor: '#22C55E',
   },
-  innerFloatSub: {
-    marginTop: 2,
+  tileFooterText: {
     fontSize: 11.5,
-    color: '#64748B',
-    fontWeight: '500',
+    fontWeight: '600',
+    color: TOOL_THEME.textMuted,
   },
 
-  dotIndicatorRow: {
-    alignItems: 'center',
-    marginTop: 16,
+  emptyStageBox: {
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: TOOL_THEME.surface,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.border,
+    gap: 10,
   },
-  dotIndicatorActive: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+  quickTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: TOOL_THEME.textMuted,
+  },
+  ideaWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  ideaChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: TOOL_THEME.violetBorder,
+  },
+  ideaChipText: {
+    fontSize: 12.5,
+    color: TOOL_THEME.violetText,
+    fontWeight: '600',
   },
 
-  // GENERATING & RESULT GLASS CARDS
-  glassStatusCard: {
-    marginTop: 16,
+  generatingCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    borderRadius: 22,
+    borderRadius: 18,
     padding: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.62)',
-    borderWidth: 1.3,
-    borderColor: 'rgba(255, 255, 255, 0.88)',
+    backgroundColor: TOOL_THEME.violetLight,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.violetBorder,
   },
-  glassStatusTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#0F172A',
+  generatingTitle: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: TOOL_THEME.textPrimary,
   },
-  glassStatusSub: {
+  generatingSub: {
     marginTop: 2,
     fontSize: 12.5,
-    color: '#475569',
+    color: TOOL_THEME.textSecondary,
   },
-  resultGlassCard: {
-    marginTop: 16,
-    borderRadius: 26,
+
+  resultCard: {
+    borderRadius: 20,
     padding: 14,
-    backgroundColor: 'rgba(255, 255, 255, 0.56)',
-    borderWidth: 1.4,
-    borderColor: 'rgba(255, 255, 255, 0.88)',
-    shadowColor: '#1E293B',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.1,
-    shadowRadius: 22,
-    elevation: 5,
+    backgroundColor: TOOL_THEME.card,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.border,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    elevation: 2,
   },
   resultTopMeta: {
     flexDirection: 'row',
@@ -990,38 +781,40 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 10,
   },
-  resultMetaPill: {
-    backgroundColor: 'rgba(255, 255, 255, 0.72)',
+  resultStyleBadge: {
+    backgroundColor: TOOL_THEME.violetLight,
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 99,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.violetBorder,
   },
-  resultMetaPillText: {
+  resultStyleBadgeText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: '#312E81',
+    color: TOOL_THEME.violet,
   },
   resultExpandText: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: '#1E293B',
+    color: TOOL_THEME.violet,
   },
   resultImageFrame: {
     width: '100%',
-    borderRadius: 20,
+    borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: 'rgba(255, 255, 255, 0.45)',
+    backgroundColor: TOOL_THEME.surface,
     minHeight: 200,
     justifyContent: 'center',
     alignItems: 'center',
   },
   resultImage: {
     width: '100%',
-    borderRadius: 20,
+    borderRadius: 16,
   },
   imageSpinnerOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(248, 250, 252, 0.65)',
+    backgroundColor: 'rgba(248, 250, 252, 0.78)',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
@@ -1029,7 +822,7 @@ const styles = StyleSheet.create({
   imageSpinnerText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#334155',
+    color: TOOL_THEME.textSecondary,
   },
   imageErrorText: {
     fontSize: 13,
@@ -1041,14 +834,13 @@ const styles = StyleSheet.create({
   resultPromptText: {
     marginTop: 10,
     fontSize: 13,
-    color: '#334155',
+    color: TOOL_THEME.textSecondary,
     fontWeight: '500',
-    paddingHorizontal: 2,
   },
-  savedNoticeGlass: {
+  savedNoticeBanner: {
     marginTop: 8,
     borderRadius: 12,
-    backgroundColor: 'rgba(236, 253, 245, 0.9)',
+    backgroundColor: '#ECFDF5',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderWidth: 1,
@@ -1064,160 +856,58 @@ const styles = StyleSheet.create({
     gap: 10,
     marginTop: 12,
   },
-  resultGlassActionBtn: {
+  copyLinkBtn: {
     flex: 1,
     height: 44,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.78)',
-    borderWidth: 1.2,
-    borderColor: '#FFFFFF',
+    borderRadius: 14,
+    backgroundColor: TOOL_THEME.violetLight,
+    borderWidth: 1.5,
+    borderColor: TOOL_THEME.violetBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  resultGlassActionText: {
+  copyLinkBtnText: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#0F172A',
+    color: TOOL_THEME.violet,
   },
-  resultSaveBtn: {
+  downloadBtn: {
     flex: 1.15,
     height: 44,
-    borderRadius: 16,
-    backgroundColor: '#1E1B4B',
+    borderRadius: 14,
+    backgroundColor: TOOL_THEME.violet,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
+    shadowColor: TOOL_THEME.violet,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
+    shadowRadius: 6,
+    elevation: 3,
   },
-  saveIconWhite: {
+  downloadIconWhite: {
     width: 16,
     height: 16,
     tintColor: '#FFFFFF',
   },
-  resultSaveBtnText: {
+  downloadBtnText: {
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
   },
 
-  // FLOATING BOTTOM LIQUID GLASS DOCK
-  dockWrapper: {
-    paddingHorizontal: 14,
-    paddingTop: 6,
-  },
-  listeningBannerPill: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(254, 226, 226, 0.94)',
-    borderWidth: 1,
-    borderColor: '#FCA5A5',
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 99,
-    marginBottom: 8,
-  },
-  listeningPulseDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#DC2626',
-  },
-  listeningBannerText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#B91C1C',
-  },
-  liquidGlassDock: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 34,
-    paddingVertical: 8,
-    paddingLeft: 8,
-    paddingRight: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.72)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.94)',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.14,
-    shadowRadius: 22,
-    elevation: 10,
-    gap: 8,
-  },
-  dockPlusCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255, 255, 255, 0.80)',
-    borderWidth: 1,
-    borderColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dockPlusIcon: {
-    width: 20,
-    height: 20,
-  },
-  dockTextInput: {
-    flex: 1,
-    fontSize: 15,
-    color: '#0F172A',
-    maxHeight: 88,
-    paddingVertical: 6,
-    paddingHorizontal: 4,
-  },
-  dockMicBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.65)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dockMicBtnActive: {
-    backgroundColor: '#EF4444',
-  },
-  dockMicIcon: {
-    width: 20,
-    height: 20,
-    tintColor: '#1E293B',
-  },
-  dockMicIconActive: {
-    tintColor: '#FFFFFF',
-  },
-  dockSendBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#1E1B4B',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dockSendBtnSoft: {
-    backgroundColor: 'rgba(30, 27, 75, 0.65)',
-  },
-  dockSparklesIcon: {
-    width: 19,
-    height: 19,
-    tintColor: '#FFFFFF',
-  },
-
-  // MODALS
   sheetBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.35)',
+    backgroundColor: 'rgba(15, 23, 42, 0.42)',
     justifyContent: 'flex-end',
   },
-  glassSheet: {
-    backgroundColor: 'rgba(255, 255, 255, 0.94)',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+  sheetCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     paddingHorizontal: 18,
     paddingTop: 12,
-    borderTopWidth: 1.5,
-    borderColor: '#FFFFFF',
   },
   sheetHandle: {
     width: 42,
@@ -1230,7 +920,7 @@ const styles = StyleSheet.create({
   sheetTitle: {
     fontSize: 17,
     fontWeight: '800',
-    color: '#0F172A',
+    color: TOOL_THEME.textPrimary,
     marginBottom: 12,
   },
   sheetOptionRow: {
@@ -1239,35 +929,35 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 12,
     paddingHorizontal: 12,
-    borderRadius: 16,
+    borderRadius: 14,
     marginBottom: 8,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: TOOL_THEME.surface,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: TOOL_THEME.border,
   },
   sheetOptionRowActive: {
-    backgroundColor: '#EEF2FF',
-    borderColor: '#A5B4FC',
+    backgroundColor: TOOL_THEME.violetLight,
+    borderColor: '#C4B5FD',
   },
   sheetColorOrb: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
   },
   sheetOptionName: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#0F172A',
+    color: TOOL_THEME.textPrimary,
   },
   sheetOptionDesc: {
     fontSize: 12,
-    color: '#64748B',
+    color: TOOL_THEME.textMuted,
     marginTop: 1,
   },
   sheetCheck: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#4F46E5',
+    color: TOOL_THEME.violet,
   },
   ratioPreviewFrameWrap: {
     width: 32,
@@ -1277,20 +967,20 @@ const styles = StyleSheet.create({
   },
   ratioPreviewFrame: {
     borderWidth: 2,
-    borderColor: '#4F46E5',
+    borderColor: TOOL_THEME.violet,
     borderRadius: 4,
-    backgroundColor: 'rgba(99, 102, 241, 0.14)',
+    backgroundColor: TOOL_THEME.violetPill,
   },
   ideaSparkleTint: {
     width: 18,
     height: 18,
-    tintColor: '#6D28D9',
+    tintColor: TOOL_THEME.violet,
   },
   ideaPromptText: {
     flex: 1,
     fontSize: 13.5,
     fontWeight: '600',
-    color: '#1E293B',
+    color: TOOL_THEME.textPrimary,
     lineHeight: 19,
   },
   fullViewOverlay: {
@@ -1306,7 +996,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
     paddingHorizontal: 16,
     paddingVertical: 8,
-    borderRadius: 99,
+    borderRadius: 14,
   },
   fullViewCloseText: {
     color: '#FFFFFF',

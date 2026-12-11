@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   BackHandler,
   Image,
@@ -13,7 +12,6 @@ import {
   StatusBar,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -24,10 +22,12 @@ import { useSpeechToText } from '../../hooks/useSpeechToText';
 import { useAuth } from '../../store/AuthContext';
 import { copyToClipboard } from '../../utils/clipboard';
 import { downloadCodeFile } from '../../utils/codeFileExport';
+import {
+  TOOL_THEME,
+  ToolBottomInputBar,
+  ToolTopBar,
+} from './AiToolChrome';
 
-const VOICE_BACKDROP: ImageSourcePropType = require('../../assets/glass-icons/voice_backdrop.jpg');
-const ICON_MIC: ImageSourcePropType = require('../../assets/glass-icons/mic.png');
-const ICON_PLUS: ImageSourcePropType = require('../../assets/glass-icons/plus.png');
 const ICON_WAVEFORM: ImageSourcePropType = require('../../assets/glass-icons/voice_waveform.png');
 const ICON_SPEED: ImageSourcePropType = require('../../assets/glass-icons/voice_speed.png');
 const ICON_PLAY: ImageSourcePropType = require('../../assets/glass-icons/voice_play.png');
@@ -49,7 +49,7 @@ const SPEEDS = [
 const SCRIPT_IDEAS = [
   'Welcome to CrackWithAI. Today we will master modern software architecture in ten minutes.',
   'Great work finishing the module! Your persistence is turning complex ideas into real products.',
-  'Attention everyone: our sprint demo begins at 3 PM sharp. Please prepare your latest updates.',
+  'Attention team: our sprint demo begins at 3 PM sharp. Please prepare your updates.',
 ];
 
 const WAVE_BAR_HEIGHTS = [12, 22, 30, 18, 34, 24, 16, 28, 20, 14];
@@ -89,7 +89,7 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
     stopListening();
     try {
       Tts.stop();
-    } catch (e) {}
+    } catch {}
     if (navigation.canGoBack()) {
       navigation.goBack();
     } else {
@@ -118,12 +118,12 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
       Tts.setDefaultPitch(1.0);
       Tts.addEventListener('tts-finish', () => setIsPlaying(false));
       Tts.addEventListener('tts-cancel', () => setIsPlaying(false));
-    } catch (e) {}
+    } catch {}
 
     return () => {
       try {
         Tts.stop();
-      } catch (e) {}
+      } catch {}
     };
   }, []);
 
@@ -152,7 +152,7 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
   const stopSpeech = () => {
     try {
       Tts.stop();
-    } catch (e) {}
+    } catch {}
     setIsPlaying(false);
   };
 
@@ -160,7 +160,7 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
     stopListening();
     const cleanScript = script.trim();
     if (!cleanScript) {
-      Alert.alert('Input Required', 'Please enter or speak the script text for your voiceover narration.');
+      Alert.alert('Input Required', 'Please enter script text below or tap the mic icon to speak.');
       return;
     }
 
@@ -189,235 +189,206 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
   const activeSpeedObj = SPEEDS.find((s) => s.id === selectedSpeed) || SPEEDS[1];
 
   return (
-    <View style={styles.root}>
-      <StatusBar translucent backgroundColor="transparent" barStyle="light-content" />
+    <SafeAreaView style={styles.screen} edges={['top']}>
+      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
 
-      {/* UNBLURRED ACOUSTIC STUDIO BACKGROUND */}
-      <Image source={VOICE_BACKDROP} style={StyleSheet.absoluteFillObject} resizeMode="cover" />
+      <ToolTopBar
+        title="AI Voice Studio"
+        onBack={handleGoBack}
+        onReset={() => {
+          stopListening();
+          stopSpeech();
+          setScript('');
+          setGeneratedVoice(null);
+        }}
+      />
 
-      <SafeAreaView style={styles.flex} edges={['top']}>
-        {/* TRANSPARENT TOP HEADER */}
-        <View style={styles.topRow}>
-          <TouchableOpacity style={styles.transparentCircleBtn} onPress={handleGoBack} activeOpacity={0.8}>
-            <Text style={styles.topBackArrow}>‹</Text>
-          </TouchableOpacity>
-
-          <View style={styles.transparentBadge}>
-            <Text style={styles.transparentBadgeText}>AI Voice Studio</Text>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          ref={scrollViewRef}
+          style={styles.flex}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* GREETING CARD */}
+          <View style={styles.greetingCard}>
+            <Text style={styles.greetingHello}>
+              Hello, <Text style={styles.greetingAccent}>{firstName}</Text>
+            </Text>
+            <Text style={styles.greetingSub}>
+              Choose voice profile & speed, then speak or type your script below.
+            </Text>
           </View>
 
-          <TouchableOpacity
-            style={styles.transparentPillBtn}
-            onPress={() => {
-              stopListening();
-              stopSpeech();
-              setScript('');
-              setGeneratedVoice(null);
-            }}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.transparentPillText}>Reset</Text>
-          </TouchableOpacity>
-        </View>
-
-        <KeyboardAvoidingView
-          style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <ScrollView
-            ref={scrollViewRef}
-            style={styles.flex}
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-          >
-            {/* GREETING */}
-            <View style={styles.greetingBlock}>
-              <Text style={styles.greetingHello}>Hello, {firstName}</Text>
-              <Text style={styles.greetingSub}>AI voice narration studio</Text>
-            </View>
-
-            {/* TRANSPARENT 2-COLUMN CONTROLS */}
-            <View style={styles.bentoRow}>
-              <TouchableOpacity
-                style={styles.transparentCard}
-                onPress={() => setVoiceModalOpen(true)}
-                activeOpacity={0.84}
-              >
-                <View style={styles.cardTopRow}>
-                  <Text style={styles.cardTitle}>Voice Model</Text>
-                  <Image source={ICON_WAVEFORM} style={styles.cardIconCyan} resizeMode="contain" />
+          {/* 2-COLUMN WHITE STUDIO CONTROLS */}
+          <View style={styles.bentoRow}>
+            <TouchableOpacity
+              style={styles.studioCard}
+              onPress={() => setVoiceModalOpen(true)}
+              activeOpacity={0.85}
+            >
+              <View style={styles.cardTopRow}>
+                <Text style={styles.cardTitle}>Voice Model</Text>
+                <View style={styles.cardIconBadge}>
+                  <Image source={ICON_WAVEFORM} style={styles.cardIconViolet} resizeMode="contain" />
                 </View>
+              </View>
 
-                <Text style={styles.cardBigText}>{selectedVoice.name}</Text>
+              <Text style={styles.cardBigText}>{selectedVoice.name}</Text>
 
-                <View style={styles.transparentChipTag}>
-                  <Text style={styles.transparentChipText}>{selectedVoice.label}</Text>
+              <View style={styles.chipTag}>
+                <Text style={styles.chipTagText}>{selectedVoice.label}</Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.studioCard}
+              onPress={() => setSpeedModalOpen(true)}
+              activeOpacity={0.85}
+            >
+              <View style={styles.cardTopRow}>
+                <Text style={styles.cardTitle}>Tempo Speed</Text>
+                <View style={styles.cardIconBadge}>
+                  <Image source={ICON_SPEED} style={styles.cardIconViolet} resizeMode="contain" />
                 </View>
-              </TouchableOpacity>
+              </View>
 
-              <TouchableOpacity
-                style={styles.transparentCard}
-                onPress={() => setSpeedModalOpen(true)}
-                activeOpacity={0.84}
-              >
-                <View style={styles.cardTopRow}>
-                  <Text style={styles.cardTitle}>Tempo Speed</Text>
-                  <Image source={ICON_SPEED} style={styles.cardIconCyan} resizeMode="contain" />
-                </View>
+              <Text style={styles.cardBigText}>{activeSpeedObj.shortLabel}</Text>
 
-                <Text style={styles.cardBigText}>{activeSpeedObj.shortLabel}</Text>
+              <View style={styles.chipTag}>
+                <Text style={styles.chipTagText}>{activeSpeedObj.label}</Text>
+              </View>
+            </TouchableOpacity>
+          </View>
 
-                <View style={styles.transparentChipTag}>
-                  <Text style={styles.transparentChipText}>{activeSpeedObj.label}</Text>
-                </View>
-              </TouchableOpacity>
-            </View>
-
-            {/* GENERATED VOICE OUTPUT STAGE (Transparent Card) */}
-            {generatedVoice && (
-              <View style={styles.resultTransparentCard}>
-                <View style={styles.resultTopRow}>
-                  <View style={styles.voiceMetaPill}>
-                    <View style={[styles.liveAudioDot, isPlaying && styles.liveAudioDotActive]} />
-                    <Text style={styles.voiceMetaText}>
-                      {generatedVoice.voice} · {generatedVoice.speed}
+          {/* SAMPLE SCRIPTS WHEN IDLE */}
+          {!generatedVoice && (
+            <View style={styles.emptyStageBox}>
+              <Text style={styles.quickTitle}>Try a sample script or use Voice Input</Text>
+              <View style={styles.ideaList}>
+                {SCRIPT_IDEAS.map((sample) => (
+                  <TouchableOpacity
+                    key={sample}
+                    style={styles.ideaChip}
+                    onPress={() => setScript(sample)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.ideaChipText} numberOfLines={2}>
+                      {sample}
                     </Text>
-                  </View>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+          )}
 
-                  <Text style={styles.statusTag}>
-                    {isPlaying ? 'Speaking...' : 'Ready'}
+          {/* GENERATED VOICE PLAYER CARD */}
+          {generatedVoice && (
+            <View style={styles.resultCard}>
+              <View style={styles.resultTopRow}>
+                <View style={styles.voiceMetaPill}>
+                  <View style={[styles.liveAudioDot, isPlaying && styles.liveAudioDotActive]} />
+                  <Text style={styles.voiceMetaText}>
+                    {generatedVoice.voice} · {generatedVoice.speed}
                   </Text>
                 </View>
 
-                {/* WAVEFORM VISUALIZER */}
-                <View style={styles.waveBarsRow}>
-                  {WAVE_BAR_HEIGHTS.map((barH, idx) => (
-                    <View
-                      key={idx}
-                      style={[
-                        styles.waveBar,
-                        { height: isPlaying ? barH + ((idx % 2) * 8) : Math.max(8, barH * 0.55) },
-                        isPlaying && styles.waveBarActive,
-                      ]}
-                    />
-                  ))}
-                </View>
-
-                <Text style={styles.scriptText} selectable>
-                  {generatedVoice.script}
+                <Text style={styles.statusTag}>
+                  {isPlaying ? 'Speaking...' : 'Ready'}
                 </Text>
-
-                <View style={styles.resultActionsRow}>
-                  <TouchableOpacity
-                    style={[styles.playToggleBtn, isPlaying && styles.pauseToggleBtn]}
-                    onPress={isPlaying ? stopSpeech : () => playSpeech(generatedVoice.script)}
-                    activeOpacity={0.85}
-                  >
-                    <Image
-                      source={isPlaying ? ICON_PAUSE : ICON_PLAY}
-                      style={isPlaying ? styles.playIconWhite : styles.playIconDark}
-                      resizeMode="contain"
-                    />
-                    <Text style={isPlaying ? styles.pauseTextWhite : styles.playTextDark}>
-                      {isPlaying ? 'Pause' : 'Play'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.transparentActionBtn}
-                    onPress={() => {
-                      copyToClipboard(generatedVoice.script, 'Script');
-                      setCopiedScript(true);
-                      setTimeout(() => setCopiedScript(false), 1800);
-                    }}
-                    activeOpacity={0.82}
-                  >
-                    <Text style={styles.transparentActionText}>
-                      {copiedScript ? '✓ Copied' : 'Copy'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.transparentActionBtn}
-                    onPress={async () => {
-                      try {
-                        const saved = await downloadCodeFile({
-                          code: generatedVoice.script,
-                          fileName: `voice_script_${Date.now()}.txt`,
-                          mimeType: 'text/plain',
-                          fallbackExt: 'txt',
-                        });
-                        if (saved.savedToDevice) {
-                          Alert.alert('Script Saved', `Saved to ${saved.locationLabel}`);
-                        }
-                      } catch {}
-                    }}
-                    activeOpacity={0.82}
-                  >
-                    <Text style={styles.transparentActionText}>Save</Text>
-                  </TouchableOpacity>
-                </View>
               </View>
-            )}
-          </ScrollView>
 
-          {/* BOTTOM FLOATING TRANSPARENT INPUT + VOICE DOCK */}
-          <View style={[styles.dockWrapper, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-            {isListening && (
-              <View style={styles.listeningPill}>
-                <View style={styles.listeningDot} />
-                <Text style={styles.listeningText}>Listening... Tap mic to finish</Text>
+              {/* VIOLET WAVEFORM VISUALIZER */}
+              <View style={styles.waveBarsRow}>
+                {WAVE_BAR_HEIGHTS.map((barH, idx) => (
+                  <View
+                    key={idx}
+                    style={[
+                      styles.waveBar,
+                      { height: isPlaying ? barH + ((idx % 2) * 8) : Math.max(8, barH * 0.55) },
+                      isPlaying && styles.waveBarActive,
+                    ]}
+                  />
+                ))}
               </View>
-            )}
 
-            <View style={styles.transparentBottomDock}>
-              <TouchableOpacity
-                style={styles.dockPlusCircle}
-                onPress={() => setIdeasModalOpen(true)}
-                activeOpacity={0.82}
-              >
-                <Image source={ICON_PLUS} style={styles.dockIconWhite} resizeMode="contain" />
-              </TouchableOpacity>
+              <Text style={styles.scriptText} selectable>
+                {generatedVoice.script}
+              </Text>
 
-              <TextInput
-                style={styles.dockTextInput}
-                multiline
-                maxLength={1000}
-                placeholder={isListening ? 'Speak script now...' : 'Enter script to speak...'}
-                placeholderTextColor="rgba(226, 232, 240, 0.72)"
-                value={script}
-                onChangeText={setScript}
-              />
+              <View style={styles.resultActionsRow}>
+                <TouchableOpacity
+                  style={[styles.playToggleBtn, isPlaying && styles.pauseToggleBtn]}
+                  onPress={isPlaying ? stopSpeech : () => playSpeech(generatedVoice.script)}
+                  activeOpacity={0.85}
+                >
+                  <Image
+                    source={isPlaying ? ICON_PAUSE : ICON_PLAY}
+                    style={styles.playIconWhite}
+                    resizeMode="contain"
+                  />
+                  <Text style={styles.playTextWhite}>
+                    {isPlaying ? 'Pause' : 'Play'}
+                  </Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.dockMicBtn, isListening && styles.dockMicBtnActive]}
-                onPress={toggleListening}
-                activeOpacity={0.82}
-              >
-                <Image
-                  source={ICON_MIC}
-                  style={styles.dockIconWhite}
-                  resizeMode="contain"
-                />
-              </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.secondaryActionBtn}
+                  onPress={() => {
+                    copyToClipboard(generatedVoice.script, 'Script');
+                    setCopiedScript(true);
+                    setTimeout(() => setCopiedScript(false), 1800);
+                  }}
+                  activeOpacity={0.82}
+                >
+                  <Text style={styles.secondaryActionText}>
+                    {copiedScript ? '✓ Copied' : 'Copy'}
+                  </Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.dockSendBtn, (!script.trim() || generating) && styles.dockSendBtnSoft]}
-                onPress={handleGenerateVoice}
-                disabled={generating}
-                activeOpacity={0.86}
-              >
-                {generating ? (
-                  <ActivityIndicator size="small" color="#061822" />
-                ) : (
-                  <Image source={ICON_WAVEFORM} style={styles.dockSendIcon} resizeMode="contain" />
-                )}
-              </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.secondaryActionBtn}
+                  onPress={async () => {
+                    try {
+                      const saved = await downloadCodeFile({
+                        code: generatedVoice.script,
+                        fileName: `voice_script_${Date.now()}.txt`,
+                        mimeType: 'text/plain',
+                        fallbackExt: 'txt',
+                      });
+                      if (saved.savedToDevice) {
+                        Alert.alert('Script Saved', `Saved to ${saved.locationLabel}`);
+                      }
+                    } catch {}
+                  }}
+                  activeOpacity={0.82}
+                >
+                  <Text style={styles.secondaryActionText}>Save</Text>
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
+          )}
+        </ScrollView>
+
+        {/* UNIFIED BOTTOM FLOATING WHITE/VIOLET INPUT BAR WITH MIC LOGO */}
+        <ToolBottomInputBar
+          value={script}
+          onChangeText={setScript}
+          placeholder="Enter script to speak..."
+          isListening={isListening}
+          onToggleListening={toggleListening}
+          onSubmit={handleGenerateVoice}
+          loading={generating}
+          onPressPlus={() => setIdeasModalOpen(true)}
+          submitIcon={ICON_WAVEFORM}
+          maxLength={1000}
+          bottomInset={insets.bottom}
+        />
+      </KeyboardAvoidingView>
 
       {/* VOICE PICKER MODAL */}
       <Modal
@@ -427,7 +398,7 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
         onRequestClose={() => setVoiceModalOpen(false)}
       >
         <Pressable style={styles.sheetBackdrop} onPress={() => setVoiceModalOpen(false)}>
-          <Pressable style={[styles.darkSheet, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+          <Pressable style={[styles.sheetCard, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>Select Voice Profile</Text>
             {VOICES.map((v) => {
@@ -462,7 +433,7 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
         onRequestClose={() => setSpeedModalOpen(false)}
       >
         <Pressable style={styles.sheetBackdrop} onPress={() => setSpeedModalOpen(false)}>
-          <Pressable style={[styles.darkSheet, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+          <Pressable style={[styles.sheetCard, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>Select Speaking Speed</Text>
             {SPEEDS.map((s) => {
@@ -496,7 +467,7 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
         onRequestClose={() => setIdeasModalOpen(false)}
       >
         <Pressable style={styles.sheetBackdrop} onPress={() => setIdeasModalOpen(false)}>
-          <Pressable style={[styles.darkSheet, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+          <Pressable style={[styles.sheetCard, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>Sample Scripts</Text>
             {SCRIPT_IDEAS.map((sample) => (
@@ -514,108 +485,64 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
           </Pressable>
         </Pressable>
       </Modal>
-    </View>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  root: {
+  flex: { flex: 1 },
+  screen: {
     flex: 1,
-    backgroundColor: '#061822',
+    backgroundColor: TOOL_THEME.bg,
   },
-  flex: {
-    flex: 1,
-  },
-
-  // TRANSPARENT HEADER BAR
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingTop: 6,
-    paddingBottom: 8,
-  },
-  transparentCircleBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'transparent',
-    borderWidth: 1.2,
-    borderColor: 'rgba(255, 255, 255, 0.34)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topBackArrow: {
-    fontSize: 24,
-    fontWeight: '600',
-    color: '#FFFFFF',
-    marginTop: -2,
-  },
-  transparentBadge: {
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 99,
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: 'rgba(165, 243, 252, 0.3)',
-  },
-  transparentBadgeText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#E0F2FE',
-  },
-  transparentPillBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 99,
-    backgroundColor: 'transparent',
-    borderWidth: 1.2,
-    borderColor: 'rgba(255, 255, 255, 0.34)',
-  },
-  transparentPillText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-
   scrollContent: {
-    paddingHorizontal: 18,
-    paddingTop: 26,
+    paddingHorizontal: 16,
+    paddingTop: 14,
     paddingBottom: 24,
+    gap: 14,
   },
 
-  // GREETING
-  greetingBlock: {
-    marginBottom: 22,
+  greetingCard: {
+    borderRadius: 20,
+    padding: 16,
+    backgroundColor: TOOL_THEME.violetLight,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.violetBorder,
   },
   greetingHello: {
-    fontSize: 30,
-    fontWeight: '700',
-    color: '#FFFFFF',
-    letterSpacing: -0.5,
+    fontSize: 23,
+    fontWeight: '800',
+    color: TOOL_THEME.textPrimary,
+  },
+  greetingAccent: {
+    color: TOOL_THEME.violet,
+    fontWeight: '900',
   },
   greetingSub: {
-    marginTop: 4,
-    fontSize: 20,
-    fontWeight: '300',
-    color: 'rgba(224, 242, 254, 0.84)',
+    marginTop: 5,
+    fontSize: 13,
+    lineHeight: 19,
+    color: TOOL_THEME.textSecondary,
+    fontWeight: '500',
   },
 
-  // PURE TRANSPARENT 2-COL CARDS
   bentoRow: {
     flexDirection: 'row',
     gap: 12,
   },
-  transparentCard: {
+  studioCard: {
     flex: 1,
-    minHeight: 158,
-    borderRadius: 24,
-    padding: 15,
-    backgroundColor: 'rgba(6, 24, 34, 0.16)',
-    borderWidth: 1.2,
-    borderColor: 'rgba(165, 243, 252, 0.32)',
-    justifyContent: 'space-between',
+    borderRadius: 18,
+    padding: 14,
+    backgroundColor: TOOL_THEME.card,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.border,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+    gap: 8,
   },
   cardTopRow: {
     flexDirection: 'row',
@@ -624,51 +551,89 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   cardTitle: {
-    fontSize: 13.5,
+    fontSize: 12.5,
     fontWeight: '600',
-    color: 'rgba(224, 242, 254, 0.85)',
+    color: TOOL_THEME.textMuted,
   },
-  cardIconCyan: {
-    width: 18,
-    height: 18,
-    tintColor: '#67E8F9',
+  cardIconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 10,
+    backgroundColor: TOOL_THEME.violetLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardIconViolet: {
+    width: 16,
+    height: 16,
+    tintColor: TOOL_THEME.violet,
   },
   cardBigText: {
-    fontSize: 22,
+    fontSize: 18,
     fontWeight: '800',
-    color: '#FFFFFF',
-    marginTop: 8,
+    color: TOOL_THEME.textPrimary,
   },
-  transparentChipTag: {
+  chipTag: {
     alignSelf: 'flex-start',
-    marginTop: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 99,
-    borderWidth: 1,
-    borderColor: 'rgba(103, 232, 249, 0.38)',
-    backgroundColor: 'transparent',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: TOOL_THEME.violetLight,
   },
-  transparentChipText: {
+  chipTagText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: '#A5F3FC',
+    color: TOOL_THEME.violet,
   },
 
-  // RESULT TRANSPARENT CARD
-  resultTransparentCard: {
-    marginTop: 18,
-    borderRadius: 24,
+  emptyStageBox: {
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: TOOL_THEME.surface,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.border,
+    gap: 10,
+  },
+  quickTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: TOOL_THEME.textMuted,
+  },
+  ideaList: {
+    gap: 8,
+  },
+  ideaChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: TOOL_THEME.violetBorder,
+  },
+  ideaChipText: {
+    fontSize: 12.5,
+    color: TOOL_THEME.violetText,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
+
+  resultCard: {
+    borderRadius: 20,
     padding: 16,
-    backgroundColor: 'rgba(6, 24, 34, 0.24)',
-    borderWidth: 1.2,
-    borderColor: 'rgba(165, 243, 252, 0.34)',
+    backgroundColor: TOOL_THEME.card,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.border,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    elevation: 2,
   },
   resultTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
+    marginBottom: 12,
   },
   voiceMetaPill: {
     flexDirection: 'row',
@@ -679,20 +644,20 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#64748B',
+    backgroundColor: '#CBD5E1',
   },
   liveAudioDotActive: {
-    backgroundColor: '#22D3EE',
+    backgroundColor: TOOL_THEME.violet,
   },
   voiceMetaText: {
     fontSize: 13,
-    fontWeight: '700',
-    color: '#67E8F9',
+    fontWeight: '800',
+    color: TOOL_THEME.violet,
   },
   statusTag: {
     fontSize: 12,
     fontWeight: '700',
-    color: 'rgba(226, 232, 240, 0.8)',
+    color: TOOL_THEME.textMuted,
   },
   waveBarsRow: {
     flexDirection: 'row',
@@ -700,20 +665,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 7,
     height: 44,
-    marginBottom: 14,
+    marginBottom: 12,
+    backgroundColor: TOOL_THEME.violetLight,
+    borderRadius: 14,
   },
   waveBar: {
     width: 5,
     borderRadius: 3,
-    backgroundColor: 'rgba(148, 163, 184, 0.45)',
+    backgroundColor: '#C4B5FD',
   },
   waveBarActive: {
-    backgroundColor: '#22D3EE',
+    backgroundColor: TOOL_THEME.violet,
   },
   scriptText: {
     fontSize: 14.5,
     lineHeight: 22,
-    color: '#F8FAFC',
+    color: TOOL_THEME.textPrimary,
     marginBottom: 16,
   },
   resultActionsRow: {
@@ -722,172 +689,73 @@ const styles = StyleSheet.create({
   },
   playToggleBtn: {
     flex: 1.2,
-    height: 42,
+    height: 44,
     borderRadius: 14,
-    backgroundColor: '#22D3EE',
+    backgroundColor: TOOL_THEME.violet,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    shadowColor: TOOL_THEME.violet,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
+    shadowRadius: 6,
+    elevation: 3,
   },
   pauseToggleBtn: {
-    backgroundColor: '#EF4444',
-  },
-  playIconDark: {
-    width: 14,
-    height: 14,
-    tintColor: '#061822',
+    backgroundColor: '#DC2626',
+    shadowColor: '#DC2626',
   },
   playIconWhite: {
     width: 14,
     height: 14,
     tintColor: '#FFFFFF',
   },
-  playTextDark: {
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: '#061822',
-  },
-  pauseTextWhite: {
+  playTextWhite: {
     fontSize: 13.5,
     fontWeight: '800',
     color: '#FFFFFF',
   },
-  transparentActionBtn: {
+  secondaryActionBtn: {
     flex: 0.9,
-    height: 42,
+    height: 44,
     borderRadius: 14,
-    backgroundColor: 'transparent',
-    borderWidth: 1.2,
-    borderColor: 'rgba(255, 255, 255, 0.34)',
+    backgroundColor: TOOL_THEME.violetLight,
+    borderWidth: 1.5,
+    borderColor: TOOL_THEME.violetBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  transparentActionText: {
+  secondaryActionText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: TOOL_THEME.violet,
   },
 
-  // FLOATING TRANSPARENT BOTTOM INPUT DOCK
-  dockWrapper: {
-    paddingHorizontal: 14,
-    paddingTop: 6,
-  },
-  listeningPill: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(220, 38, 38, 0.85)',
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 99,
-    marginBottom: 8,
-  },
-  listeningDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#FFFFFF',
-  },
-  listeningText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  transparentBottomDock: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 34,
-    paddingVertical: 8,
-    paddingHorizontal: 8,
-    backgroundColor: 'rgba(6, 24, 34, 0.32)',
-    borderWidth: 1.3,
-    borderColor: 'rgba(255, 255, 255, 0.34)',
-    gap: 8,
-  },
-  dockPlusCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'transparent',
-    borderWidth: 1.2,
-    borderColor: 'rgba(255, 255, 255, 0.34)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dockIconWhite: {
-    width: 20,
-    height: 20,
-    tintColor: '#FFFFFF',
-  },
-  dockTextInput: {
-    flex: 1,
-    fontSize: 15,
-    color: '#FFFFFF',
-    maxHeight: 88,
-    paddingVertical: 6,
-    paddingHorizontal: 4,
-  },
-  dockMicBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.28)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dockMicBtnActive: {
-    backgroundColor: '#EF4444',
-    borderColor: '#EF4444',
-  },
-  dockSendBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#22D3EE',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dockSendBtnSoft: {
-    backgroundColor: 'rgba(34, 211, 238, 0.65)',
-  },
-  dockSendIcon: {
-    width: 20,
-    height: 20,
-    tintColor: '#061822',
-  },
-
-  // DARK PICKER MODALS
   sheetBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(2, 6, 23, 0.6)',
+    backgroundColor: 'rgba(15, 23, 42, 0.42)',
     justifyContent: 'flex-end',
   },
-  darkSheet: {
-    backgroundColor: '#0B1E2B',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+  sheetCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     paddingHorizontal: 18,
     paddingTop: 12,
-    borderTopWidth: 1,
-    borderColor: 'rgba(103, 232, 249, 0.28)',
   },
   sheetHandle: {
     width: 42,
     height: 4,
     borderRadius: 2,
-    backgroundColor: 'rgba(148, 163, 184, 0.45)',
+    backgroundColor: '#CBD5E1',
     alignSelf: 'center',
     marginBottom: 14,
   },
   sheetTitle: {
     fontSize: 17,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: TOOL_THEME.textPrimary,
     marginBottom: 12,
   },
   sheetOptionRow: {
@@ -896,39 +764,39 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 12,
     paddingHorizontal: 14,
-    borderRadius: 16,
+    borderRadius: 14,
     marginBottom: 8,
-    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    backgroundColor: TOOL_THEME.surface,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: TOOL_THEME.border,
   },
   sheetOptionRowActive: {
-    backgroundColor: 'rgba(34, 211, 238, 0.14)',
-    borderColor: '#22D3EE',
+    backgroundColor: TOOL_THEME.violetLight,
+    borderColor: '#C4B5FD',
   },
   sheetOptionIcon: {
     width: 20,
     height: 20,
-    tintColor: '#67E8F9',
+    tintColor: TOOL_THEME.violet,
   },
   sheetOptionName: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#FFFFFF',
+    color: TOOL_THEME.textPrimary,
   },
   sheetOptionDesc: {
     fontSize: 12,
-    color: '#94A3B8',
+    color: TOOL_THEME.textMuted,
     marginTop: 1,
   },
   sheetCheck: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#22D3EE',
+    color: TOOL_THEME.violet,
   },
   sampleScriptText: {
     fontSize: 13.5,
-    color: '#E2E8F0',
+    color: TOOL_THEME.textPrimary,
     lineHeight: 20,
   },
 });

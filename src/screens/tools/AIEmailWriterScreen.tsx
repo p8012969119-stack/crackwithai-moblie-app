@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   BackHandler,
-  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -16,11 +15,9 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { aiApi } from '../../api/aiApi';
-import { useSpeechToText } from '../../hooks/useSpeechToText';
 import { copyToClipboard } from '../../utils/clipboard';
 import { downloadCodeFile } from '../../utils/codeFileExport';
-
-const ICON_MIC = require('../../assets/glass-icons/mic.png');
+import { TOOL_THEME, ToolTopBar } from './AiToolChrome';
 
 const TONES = ['Professional', 'Friendly', 'Urgent'] as const;
 
@@ -28,7 +25,6 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
   const scrollViewRef = useRef<ScrollView>(null);
 
-  // Core logic states preserved + composer fields matching Web application
   const [prompt, setPrompt] = useState('');
   const [recipientEmail, setRecipientEmail] = useState('');
   const [ccEmail, setCcEmail] = useState('');
@@ -45,19 +41,12 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
     body: string;
   } | null>(null);
 
-  // Real Speech-To-Text hook: listens to user voice and types into Body input in real time
-  const { isListening, toggleListening, stopListening } = useSpeechToText({
-    getCurrentText: () => prompt,
-    onTextReceived: (text) => setPrompt(text),
-  });
-
   const showToast = (message: string) => {
     setToastMessage(message);
     setTimeout(() => setToastMessage(null), 2200);
   };
 
   const handleGoBack = () => {
-    stopListening();
     if (navigation.canGoBack()) {
       navigation.goBack();
     } else {
@@ -83,7 +72,6 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
   }, [generatedEmail]);
 
   const handleGenerateEmail = async () => {
-    stopListening();
     const cleanBody = prompt.trim();
     const cleanSubject = subjectHint.trim();
     const cleanTo = recipientEmail.trim();
@@ -97,7 +85,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
       .join('\n\n');
 
     if (!cleanPrompt) {
-      Alert.alert('Input Required', 'Please fill in Body or Subject details (or tap Voice Input).');
+      Alert.alert('Input Required', 'Please fill in Body or Subject details for the email you want to write.');
       return;
     }
 
@@ -145,7 +133,6 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
   };
 
   const handleResetAll = () => {
-    stopListening();
     setPrompt('');
     setRecipientEmail('');
     setCcEmail('');
@@ -181,16 +168,12 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
     <SafeAreaView style={styles.container} edges={['top']}>
       <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
 
-      {/* WEB-STYLE TOP NAVIGATION BAR */}
-      <View style={styles.topRow}>
-        <TouchableOpacity style={styles.backPill} onPress={handleGoBack} activeOpacity={0.8}>
-          <Text style={styles.backPillText}>← AI Tools</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.resetPill} onPress={handleResetAll} activeOpacity={0.8}>
-          <Text style={styles.resetPillText}>Reset</Text>
-        </TouchableOpacity>
-      </View>
+      <ToolTopBar
+        title="AI Email Writer"
+        backLabel="← AI Tools"
+        onBack={handleGoBack}
+        onReset={handleResetAll}
+      />
 
       <KeyboardAvoidingView
         style={styles.flex}
@@ -203,7 +186,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* WEB EDITORIAL HEADER */}
+          {/* PROFESSIONAL WHITE EDITORIAL HEADER */}
           <View style={styles.heroHeader}>
             <Text style={styles.eyebrow}>AI EMAIL WRITER</Text>
             <Text style={styles.mainHeadline}>Write a clean email from simple details</Text>
@@ -218,7 +201,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
             </View>
           )}
 
-          {/* COLLAPSED INPUTS SUMMARY BANNER (Matches Web UX) */}
+          {/* COLLAPSED INPUTS SUMMARY BANNER */}
           {generatedEmail && composerCollapsed && (
             <View style={styles.collapsedBanner}>
               <View style={styles.collapsedInfo}>
@@ -232,27 +215,16 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
               <TouchableOpacity
                 style={styles.editInputsBtn}
                 onPress={() => setComposerCollapsed(false)}
-                activeOpacity={0.8}
+                activeOpacity={0.85}
               >
                 <Text style={styles.editInputsBtnText}>Edit inputs</Text>
               </TouchableOpacity>
             </View>
           )}
 
-          {/* WEB-STYLE COMPOSER FORM */}
+          {/* COMPOSER FORM */}
           {(!generatedEmail || !composerCollapsed) && (
-            <View style={styles.composerForm}>
-              {/* Signature Comic Speech Bubble Doodle Accent */}
-              <View style={styles.doodleHintRow}>
-                <View style={styles.doodleFace}>
-                  <View style={styles.doodleEye} />
-                  <View style={styles.doodleEye} />
-                </View>
-                <View style={styles.doodleBubble}>
-                  <Text style={styles.doodleBubbleText}>Who should we send this to?</Text>
-                </View>
-              </View>
-
+            <View style={styles.composerCard}>
               {/* TONE CHIPS */}
               <View style={styles.toneSection}>
                 <Text style={styles.toneSectionLabel}>Tone</Text>
@@ -264,7 +236,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
                         key={tone}
                         style={[styles.toneChip, active && styles.toneChipActive]}
                         onPress={() => setSelectedTone(tone)}
-                        activeOpacity={0.8}
+                        activeOpacity={0.84}
                       >
                         <Text style={[styles.toneChipText, active && styles.toneChipTextActive]}>
                           {tone}
@@ -279,9 +251,9 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
               <View style={styles.fieldGroup}>
                 <Text style={styles.fieldLabel}>To</Text>
                 <TextInput
-                  style={[styles.webInput, focusedField === 'to' && styles.webInputFocused]}
+                  style={[styles.inputBox, focusedField === 'to' && styles.inputBoxFocused]}
                   placeholder="jane@company.com"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={TOOL_THEME.placeholder}
                   keyboardType="email-address"
                   autoCapitalize="none"
                   value={recipientEmail}
@@ -296,9 +268,9 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
                 <View style={[styles.fieldGroup, styles.flex]}>
                   <Text style={styles.fieldLabelSmall}>Cc</Text>
                   <TextInput
-                    style={[styles.webInput, focusedField === 'cc' && styles.webInputFocused]}
+                    style={[styles.inputBox, focusedField === 'cc' && styles.inputBoxFocused]}
                     placeholder="optional@company.com"
-                    placeholderTextColor="#94A3B8"
+                    placeholderTextColor={TOOL_THEME.placeholder}
                     keyboardType="email-address"
                     autoCapitalize="none"
                     value={ccEmail}
@@ -310,9 +282,9 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
                 <View style={[styles.fieldGroup, styles.flex]}>
                   <Text style={styles.fieldLabelSmall}>Bcc</Text>
                   <TextInput
-                    style={[styles.webInput, focusedField === 'bcc' && styles.webInputFocused]}
+                    style={[styles.inputBox, focusedField === 'bcc' && styles.inputBoxFocused]}
                     placeholder="private@company.com"
-                    placeholderTextColor="#94A3B8"
+                    placeholderTextColor={TOOL_THEME.placeholder}
                     keyboardType="email-address"
                     autoCapitalize="none"
                     value={bccEmail}
@@ -327,9 +299,9 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
               <View style={styles.fieldGroup}>
                 <Text style={styles.fieldLabel}>Subject</Text>
                 <TextInput
-                  style={[styles.webInput, focusedField === 'subject' && styles.webInputFocused]}
+                  style={[styles.inputBox, focusedField === 'subject' && styles.inputBoxFocused]}
                   placeholder="Quick idea for improving conversions"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={TOOL_THEME.placeholder}
                   value={subjectHint}
                   onChangeText={setSubjectHint}
                   onFocus={() => setFocusedField('subject')}
@@ -337,42 +309,26 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
                 />
               </View>
 
-              {/* BODY + VOICE INPUT */}
+              {/* BODY */}
               <View style={styles.fieldGroup}>
                 <View style={styles.bodyHeaderRow}>
                   <Text style={styles.fieldLabel}>Body</Text>
-                  <View style={styles.bodyToolsRow}>
-                    <TouchableOpacity
-                      style={[styles.voicePill, isListening && styles.voicePillActive]}
-                      onPress={toggleListening}
-                      activeOpacity={0.82}
-                    >
-                      <Image
-                        source={ICON_MIC}
-                        style={[styles.voiceIconImg, isListening && styles.voiceIconImgActive]}
-                        resizeMode="contain"
-                      />
-                      <Text style={[styles.voicePillText, isListening && styles.voicePillTextActive]}>
-                        {isListening ? 'Listening...' : 'Voice Input'}
-                      </Text>
+                  {prompt.trim().length > 0 && (
+                    <TouchableOpacity onPress={() => setPrompt('')} activeOpacity={0.7}>
+                      <Text style={styles.clearLink}>Clear</Text>
                     </TouchableOpacity>
-                    {prompt.trim().length > 0 && (
-                      <TouchableOpacity onPress={() => setPrompt('')} activeOpacity={0.7}>
-                        <Text style={styles.clearLink}>Clear</Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
+                  )}
                 </View>
                 <TextInput
                   style={[
-                    styles.webInput,
-                    styles.webTextarea,
-                    focusedField === 'body' && styles.webInputFocused,
+                    styles.inputBox,
+                    styles.textAreaBox,
+                    focusedField === 'body' && styles.inputBoxFocused,
                   ]}
                   multiline
                   textAlignVertical="top"
                   placeholder="What should this email accomplish?"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={TOOL_THEME.placeholder}
                   value={prompt}
                   onChangeText={setPrompt}
                   onFocus={() => setFocusedField('body')}
@@ -384,9 +340,9 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
               <View style={styles.fieldGroup}>
                 <Text style={styles.fieldLabel}>Link text</Text>
                 <TextInput
-                  style={[styles.webInput, focusedField === 'link' && styles.webInputFocused]}
+                  style={[styles.inputBox, focusedField === 'link' && styles.inputBoxFocused]}
                   placeholder="Optional CTA, link, deadline, or small detail to include."
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={TOOL_THEME.placeholder}
                   value={linkText}
                   onChangeText={setLinkText}
                   onFocus={() => setFocusedField('link')}
@@ -394,7 +350,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
                 />
               </View>
 
-              {/* WEB MARIGOLD YELLOW GENERATE BUTTON */}
+              {/* VIOLET ROUNDED PRIMARY CTA BUTTON */}
               <TouchableOpacity
                 style={[styles.generateButton, generating && styles.generateButtonDisabled]}
                 onPress={handleGenerateEmail}
@@ -403,7 +359,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
               >
                 {generating ? (
                   <View style={styles.loadingRow}>
-                    <ActivityIndicator size="small" color="#0F172A" />
+                    <ActivityIndicator size="small" color="#FFFFFF" />
                     <Text style={styles.generateButtonText}>Writing your email...</Text>
                   </View>
                 ) : (
@@ -422,7 +378,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
             </View>
           )}
 
-          {/* FINISHED EMAIL PANEL (Matches Web Output Card) */}
+          {/* FINISHED EMAIL PANEL */}
           {!generating && generatedEmail && (
             <View style={styles.generatedPanel}>
               <View style={styles.panelHeaderRow}>
@@ -439,7 +395,6 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
                 </TouchableOpacity>
               </View>
 
-              {/* SUBJECT BOX */}
               <View style={styles.subjectCard}>
                 <Text style={styles.subjectEyebrow}>SUBJECT</Text>
                 <Text style={styles.subjectValue} selectable>
@@ -447,55 +402,53 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
                 </Text>
               </View>
 
-              {/* EMAIL BODY PREVIEW */}
               <View style={styles.emailPreviewBox}>
                 <Text style={styles.emailPreviewText} selectable>
                   {generatedEmail.body}
                 </Text>
               </View>
 
-              {/* AMBER ACTION PILLS */}
               <View style={styles.actionPillsRow}>
                 <TouchableOpacity
-                  style={styles.amberActionPill}
+                  style={styles.violetActionBtn}
                   onPress={() => {
                     const full = `Subject: ${generatedEmail.subject}\n\n${generatedEmail.body}`;
                     copyToClipboard(full, 'Email');
                     showToast('Email copied');
                   }}
-                  activeOpacity={0.84}
+                  activeOpacity={0.85}
                 >
-                  <Text style={styles.amberActionText}>Copy</Text>
+                  <Text style={styles.violetActionBtnText}>Copy</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={styles.amberActionPill}
+                  style={styles.violetOutlineBtn}
                   onPress={() => {
                     copyToClipboard(generatedEmail.subject, 'Subject');
                     showToast('Subject copied');
                   }}
                   activeOpacity={0.84}
                 >
-                  <Text style={styles.amberActionText}>Copy Subject</Text>
+                  <Text style={styles.violetOutlineBtnText}>Copy Subject</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={styles.amberActionPill}
+                  style={styles.violetOutlineBtn}
                   onPress={handleDownloadText}
                   activeOpacity={0.84}
                 >
-                  <Text style={styles.amberActionText}>Download</Text>
+                  <Text style={styles.violetOutlineBtnText}>Download</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={styles.amberActionPillLight}
+                  style={styles.neutralOutlineBtn}
                   onPress={() => {
                     setGeneratedEmail(null);
                     setComposerCollapsed(false);
                   }}
                   activeOpacity={0.84}
                 >
-                  <Text style={styles.amberActionText}>Clear</Text>
+                  <Text style={styles.neutralOutlineBtnText}>Clear</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -510,95 +463,60 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: TOOL_THEME.bg,
   },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 6,
-  },
-  backPill: {
-    backgroundColor: '#FEF3C7',
-    borderRadius: 99,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-  },
-  backPillText: {
-    fontSize: 13.5,
-    fontWeight: '900',
-    color: '#020617',
-  },
-  resetPill: {
-    backgroundColor: '#FFFBEB',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    borderRadius: 99,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  resetPillText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 10,
-    gap: 18,
+    paddingTop: 14,
+    gap: 16,
   },
 
-  // EDITORIAL HEADER
   heroHeader: {
     gap: 6,
   },
   eyebrow: {
     fontSize: 11.5,
     fontWeight: '900',
-    letterSpacing: 3,
-    color: '#B45309',
+    letterSpacing: 2.8,
+    color: TOOL_THEME.violet,
   },
   mainHeadline: {
-    fontSize: 27,
+    fontSize: 25,
     fontWeight: '900',
-    lineHeight: 33,
-    color: '#0F172A',
+    lineHeight: 32,
+    color: TOOL_THEME.textPrimary,
   },
   subHeadline: {
-    fontSize: 14.5,
-    fontWeight: '600',
-    lineHeight: 21,
-    color: '#64748B',
+    fontSize: 14,
+    fontWeight: '500',
+    lineHeight: 20,
+    color: TOOL_THEME.textMuted,
   },
 
   toastBanner: {
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#FDE68A',
-    backgroundColor: '#FFFBEB',
+    borderColor: TOOL_THEME.violetBorder,
+    backgroundColor: TOOL_THEME.violetLight,
     paddingHorizontal: 14,
     paddingVertical: 11,
   },
   toastBannerText: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: '#92400E',
+    color: TOOL_THEME.violetText,
   },
 
-  // COLLAPSED SUMMARY BANNER
   collapsedBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    borderRadius: 22,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#FDE68A',
-    backgroundColor: '#FFFBEB',
-    padding: 16,
+    borderColor: TOOL_THEME.violetBorder,
+    backgroundColor: TOOL_THEME.violetLight,
+    padding: 15,
   },
   collapsedInfo: {
     flex: 1,
@@ -606,83 +524,50 @@ const styles = StyleSheet.create({
   collapsedLabel: {
     fontSize: 11,
     fontWeight: '900',
-    letterSpacing: 2,
-    color: '#92400E',
+    letterSpacing: 1.8,
+    color: TOOL_THEME.violet,
   },
   collapsedMeta: {
     marginTop: 4,
     fontSize: 13.5,
     fontWeight: '700',
-    color: '#475569',
+    color: TOOL_THEME.textSecondary,
   },
   editInputsBtn: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 99,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
     borderWidth: 1,
-    borderColor: '#FDE68A',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.06,
-    shadowRadius: 3,
-    elevation: 1,
+    borderColor: TOOL_THEME.violetBorder,
   },
   editInputsBtnText: {
     fontSize: 13,
-    fontWeight: '900',
-    color: '#020617',
+    fontWeight: '800',
+    color: TOOL_THEME.violet,
   },
 
-  // WEB-STYLE COMPOSER
-  composerForm: {
-    gap: 18,
-    paddingTop: 2,
-  },
-  doodleHintRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  doodleFace: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 2,
-    borderColor: '#000000',
-    backgroundColor: '#FFFBEB',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  doodleEye: {
-    width: 4.5,
-    height: 4.5,
-    borderRadius: 2.5,
-    backgroundColor: '#000000',
-  },
-  doodleBubble: {
-    borderWidth: 2,
-    borderColor: '#000000',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 99,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  doodleBubbleText: {
-    fontSize: 12,
-    fontWeight: '900',
-    color: '#000000',
+  composerCard: {
+    borderRadius: 20,
+    padding: 16,
+    backgroundColor: TOOL_THEME.card,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.border,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+    gap: 16,
   },
 
   toneSection: {
     gap: 8,
   },
   toneSectionLabel: {
-    fontSize: 16,
+    fontSize: 14.5,
     fontWeight: '800',
-    color: '#000000',
+    color: TOOL_THEME.textPrimary,
   },
   toneRow: {
     flexDirection: 'row',
@@ -691,24 +576,24 @@ const styles = StyleSheet.create({
   toneChip: {
     flex: 1,
     paddingVertical: 10,
-    borderRadius: 99,
-    backgroundColor: '#FFFBEB',
-    borderWidth: 1.5,
-    borderColor: '#FDE68A',
+    borderRadius: 12,
+    backgroundColor: TOOL_THEME.surface,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.border,
     alignItems: 'center',
   },
   toneChipActive: {
-    backgroundColor: '#FFD23F',
-    borderColor: '#000000',
+    backgroundColor: TOOL_THEME.violet,
+    borderColor: TOOL_THEME.violet,
   },
   toneChipText: {
     fontSize: 13,
-    fontWeight: '800',
-    color: '#78350F',
+    fontWeight: '700',
+    color: TOOL_THEME.textSecondary,
   },
   toneChipTextActive: {
-    color: '#000000',
-    fontWeight: '900',
+    color: '#FFFFFF',
+    fontWeight: '800',
   },
 
   fieldGroup: {
@@ -716,97 +601,59 @@ const styles = StyleSheet.create({
   },
   twoColRow: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
   },
   fieldLabel: {
-    fontSize: 20,
+    fontSize: 15,
     fontWeight: '800',
-    color: '#000000',
+    color: TOOL_THEME.textPrimary,
   },
   fieldLabelSmall: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#000000',
+    fontSize: 14,
+    fontWeight: '700',
+    color: TOOL_THEME.textPrimary,
   },
-  webInput: {
-    borderWidth: 2,
-    borderColor: '#CBD5E1',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 2,
+  inputBox: {
+    borderWidth: 1.5,
+    borderColor: TOOL_THEME.border,
+    backgroundColor: TOOL_THEME.surface,
+    borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 11,
-    fontSize: 16,
-    color: '#000000',
+    fontSize: 15,
+    color: TOOL_THEME.textPrimary,
   },
-  webInputFocused: {
-    borderColor: '#2563EB',
+  inputBoxFocused: {
+    borderColor: TOOL_THEME.violet,
+    backgroundColor: '#FFFFFF',
   },
-  webTextarea: {
-    minHeight: 132,
-    lineHeight: 24,
+  textAreaBox: {
+    minHeight: 118,
+    lineHeight: 22,
   },
-
   bodyHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
-  },
-  bodyToolsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  voicePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 99,
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#FCD34D',
-  },
-  voicePillActive: {
-    backgroundColor: '#DC2626',
-    borderColor: '#DC2626',
-  },
-  voiceIconImg: {
-    width: 14,
-    height: 14,
-    tintColor: '#0F172A',
-  },
-  voiceIconImgActive: {
-    tintColor: '#FFFFFF',
-  },
-  voicePillText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  voicePillTextActive: {
-    color: '#FFFFFF',
   },
   clearLink: {
     fontSize: 12.5,
-    fontWeight: '800',
-    color: '#64748B',
+    fontWeight: '700',
+    color: TOOL_THEME.violet,
   },
 
-  // SIGNATURE MARIGOLD YELLOW BUTTON
   generateButton: {
-    height: 58,
-    backgroundColor: '#FFD23F',
-    borderRadius: 4,
+    height: 52,
+    backgroundColor: TOOL_THEME.violet,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 2,
+    shadowColor: TOOL_THEME.violet,
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.24,
+    shadowRadius: 10,
+    elevation: 4,
   },
   generateButtonDisabled: {
     opacity: 0.65,
@@ -817,39 +664,38 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   generateButtonText: {
-    fontSize: 20,
+    fontSize: 16.5,
     fontWeight: '800',
-    color: '#000000',
+    color: '#FFFFFF',
   },
 
-  // GENERATED EMAIL OUTPUT PANEL
   generatedPanel: {
-    borderRadius: 24,
-    backgroundColor: '#FFFFFF',
-    padding: 18,
+    borderRadius: 20,
+    backgroundColor: TOOL_THEME.card,
+    padding: 16,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: TOOL_THEME.border,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
+    shadowOpacity: 0.05,
     shadowRadius: 12,
-    elevation: 3,
+    elevation: 2,
     gap: 14,
   },
   writingTitle: {
-    fontSize: 17,
-    fontWeight: '900',
-    color: '#0F172A',
+    fontSize: 16,
+    fontWeight: '800',
+    color: TOOL_THEME.textPrimary,
   },
   skeletonBarShort: {
-    height: 22,
-    borderRadius: 99,
-    backgroundColor: '#FEF3C7',
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: TOOL_THEME.violetPill,
   },
   skeletonBoxLarge: {
-    height: 160,
-    borderRadius: 22,
-    backgroundColor: '#FFFBEB',
+    height: 150,
+    borderRadius: 16,
+    backgroundColor: TOOL_THEME.violetLight,
   },
   panelHeaderRow: {
     flexDirection: 'row',
@@ -860,84 +706,106 @@ const styles = StyleSheet.create({
   panelEyebrow: {
     fontSize: 11,
     fontWeight: '900',
-    letterSpacing: 2.4,
-    color: '#B45309',
+    letterSpacing: 2.2,
+    color: TOOL_THEME.violet,
   },
   panelTitle: {
     marginTop: 2,
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '900',
-    color: '#0F172A',
+    color: TOOL_THEME.textPrimary,
   },
   regeneratePill: {
-    backgroundColor: '#FEF3C7',
-    borderRadius: 99,
+    backgroundColor: TOOL_THEME.violetLight,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.violetBorder,
+    borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
   regeneratePillText: {
-    fontSize: 12,
-    fontWeight: '900',
-    color: '#020617',
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: TOOL_THEME.violet,
   },
   subjectCard: {
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#FDE68A',
-    backgroundColor: '#FFFBEB',
+    borderColor: TOOL_THEME.violetBorder,
+    backgroundColor: TOOL_THEME.violetLight,
     padding: 14,
   },
   subjectEyebrow: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '900',
-    letterSpacing: 1.6,
-    color: '#64748B',
+    letterSpacing: 1.5,
+    color: TOOL_THEME.violet,
   },
   subjectValue: {
-    marginTop: 6,
-    fontSize: 17,
-    fontWeight: '900',
-    color: '#0F172A',
+    marginTop: 5,
+    fontSize: 16,
+    fontWeight: '800',
+    color: TOOL_THEME.textPrimary,
   },
   emailPreviewBox: {
-    borderRadius: 22,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    backgroundColor: '#FFFFFF',
-    padding: 16,
-    minHeight: 190,
+    borderColor: TOOL_THEME.border,
+    backgroundColor: TOOL_THEME.surface,
+    padding: 15,
+    minHeight: 180,
   },
   emailPreviewText: {
-    fontSize: 15.5,
-    fontWeight: '600',
-    lineHeight: 26,
-    color: '#0F172A',
+    fontSize: 14.5,
+    fontWeight: '500',
+    lineHeight: 24,
+    color: TOOL_THEME.textPrimary,
   },
   actionPillsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
   },
-  amberActionPill: {
-    backgroundColor: '#FCD34D',
-    borderRadius: 99,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    shadowColor: '#F59E0B',
+  violetActionBtn: {
+    backgroundColor: TOOL_THEME.violet,
+    borderRadius: 14,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    shadowColor: TOOL_THEME.violet,
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.16,
+    shadowOpacity: 0.2,
     shadowRadius: 6,
     elevation: 2,
   },
-  amberActionPillLight: {
-    backgroundColor: '#FEF3C7',
-    borderRadius: 99,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+  violetActionBtnText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
-  amberActionText: {
+  violetOutlineBtn: {
+    backgroundColor: TOOL_THEME.violetLight,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.violetBorder,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  violetOutlineBtnText: {
     fontSize: 13,
-    fontWeight: '900',
-    color: '#000000',
+    fontWeight: '800',
+    color: TOOL_THEME.violet,
+  },
+  neutralOutlineBtn: {
+    backgroundColor: TOOL_THEME.surface,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.border,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  neutralOutlineBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: TOOL_THEME.textSecondary,
   },
 });
