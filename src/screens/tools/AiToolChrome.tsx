@@ -4,6 +4,7 @@ import {
   Image,
   ImageSourcePropType,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -14,8 +15,19 @@ import {
 export const ICON_MIC: ImageSourcePropType = require('../../assets/glass-icons/mic.png');
 export const ICON_PLUS: ImageSourcePropType = require('../../assets/glass-icons/plus.png');
 export const ICON_ARROW_UP: ImageSourcePropType = require('../../assets/glass-icons/arrow_up.png');
+export const ICON_SEND: ImageSourcePropType = require('../../assets/glass-icons/send.png');
 export const ICON_SPARKLES: ImageSourcePropType = require('../../assets/glass-icons/sparkles.png');
 export const ICON_DOWNLOAD: ImageSourcePropType = require('../../assets/glass-icons/download.png');
+export const ICON_COPY: ImageSourcePropType = require('../../assets/glass-icons/copy.png');
+export const ICON_EYE: ImageSourcePropType = require('../../assets/glass-icons/eye.png');
+export const ICON_CLEAR: ImageSourcePropType = require('../../assets/glass-icons/clear.png');
+export const ICON_WAND: ImageSourcePropType = require('../../assets/glass-icons/wand.png');
+export const ICON_STOP: ImageSourcePropType = require('../../assets/glass-icons/stop.png');
+
+export const ICON_TOOL_CODE: ImageSourcePropType = require('../../assets/glass-icons/tool_code.png');
+export const ICON_TOOL_IMAGE: ImageSourcePropType = require('../../assets/glass-icons/tool_image.png');
+export const ICON_TOOL_VOICE: ImageSourcePropType = require('../../assets/glass-icons/tool_voice.png');
+export const ICON_TOOL_EMAIL: ImageSourcePropType = require('../../assets/glass-icons/tool_email.png');
 
 export const TOOL_THEME = {
   bg: '#FFFFFF',
@@ -68,6 +80,16 @@ export const ToolTopBar: React.FC<ToolTopBarProps> = ({
   </View>
 );
 
+export interface ToolInputPill {
+  key: string;
+  icon?: ImageSourcePropType;
+  label: string;
+  onPress?: () => void;
+  variant?: 'violet' | 'neutral';
+  showChevron?: boolean;
+  tintIcon?: boolean;
+}
+
 interface ToolBottomInputBarProps {
   value: string;
   onChangeText: (text: string) => void;
@@ -77,6 +99,12 @@ interface ToolBottomInputBarProps {
   onSubmit: () => void;
   loading?: boolean;
   onPressPlus?: () => void;
+  toolIcon?: ImageSourcePropType;
+  modeLabel?: string;
+  onPressMode?: () => void;
+  ideasLabel?: string;
+  extraPills?: ToolInputPill[];
+  submitIcon?: 'send' | 'arrow';
   maxLength?: number;
   bottomInset?: number;
 }
@@ -90,70 +118,153 @@ export const ToolBottomInputBar: React.FC<ToolBottomInputBarProps> = ({
   onSubmit,
   loading = false,
   onPressPlus,
+  toolIcon,
+  modeLabel,
+  onPressMode,
+  ideasLabel = 'Ideas',
+  extraPills = [],
+  submitIcon = 'send',
   maxLength = 600,
   bottomInset = 0,
 }) => {
   const hasText = value.trim().length > 0;
+  const activeSubmitIcon = submitIcon === 'arrow' ? ICON_ARROW_UP : ICON_SEND;
+
+  const pills: ToolInputPill[] = [];
+  if (toolIcon || modeLabel) {
+    pills.push({
+      key: 'primary-mode',
+      icon: toolIcon,
+      label: modeLabel || '',
+      onPress: onPressMode,
+      variant: 'violet',
+      showChevron: Boolean(onPressMode),
+      tintIcon: true,
+    });
+  }
+  for (const p of extraPills) {
+    pills.push(p);
+  }
+  if (onPressPlus) {
+    pills.push({
+      key: 'ideas',
+      icon: ICON_SPARKLES,
+      label: ideasLabel,
+      onPress: onPressPlus,
+      variant: 'neutral',
+      showChevron: false,
+      tintIcon: true,
+    });
+  }
 
   return (
     <View style={[styles.dockWrapper, { paddingBottom: Math.max(bottomInset, 12) }]}>
       {isListening && (
         <View style={styles.listeningPill}>
           <View style={styles.listeningDot} />
-          <Text style={styles.listeningText}>Listening... Speak now (tap mic to stop)</Text>
+          <Text style={styles.listeningText}>Listening... Speak now (tap stop when done)</Text>
         </View>
       )}
 
       <View style={styles.dockShell}>
-        {onPressPlus ? (
-          <TouchableOpacity
-            style={styles.plusBtn}
-            onPress={onPressPlus}
-            activeOpacity={0.82}
-          >
-            <Image source={ICON_PLUS} style={styles.plusIcon} resizeMode="contain" />
-          </TouchableOpacity>
-        ) : null}
-
-        <TextInput
-          style={styles.textInput}
-          multiline
-          maxLength={maxLength}
-          placeholder={isListening ? 'Listening... speak now' : placeholder}
-          placeholderTextColor={TOOL_THEME.placeholder}
-          value={value}
-          onChangeText={onChangeText}
-        />
-
-        <TouchableOpacity
-          style={[styles.micBtn, isListening && styles.micBtnActive]}
-          onPress={onToggleListening}
-          activeOpacity={0.78}
-          accessibilityLabel="Voice input"
-        >
-          <Image
-            source={ICON_MIC}
-            style={[styles.micIcon, isListening && styles.micIconActive]}
-            resizeMode="contain"
+        <View style={styles.inputRow}>
+          <TextInput
+            style={styles.textInput}
+            multiline
+            maxLength={maxLength}
+            placeholder={isListening ? 'Listening... speak now' : placeholder}
+            placeholderTextColor={TOOL_THEME.placeholder}
+            value={value}
+            onChangeText={onChangeText}
           />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[
-            styles.sendCircleBtn,
-            (!hasText || loading) && styles.sendCircleBtnSoft,
-          ]}
-          onPress={onSubmit}
-          disabled={loading}
-          activeOpacity={0.86}
-          accessibilityLabel="Send prompt"
-        >
-          {loading ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <Image source={ICON_ARROW_UP} style={styles.sendArrowIcon} resizeMode="contain" />
+          {value.length > 0 && !loading && (
+            <TouchableOpacity
+              style={styles.clearBtn}
+              onPress={() => onChangeText('')}
+              activeOpacity={0.75}
+              accessibilityLabel="Clear prompt"
+            >
+              <Image source={ICON_CLEAR} style={styles.clearIcon} resizeMode="contain" />
+            </TouchableOpacity>
           )}
-        </TouchableOpacity>
+        </View>
+
+        <View style={styles.actionsRow}>
+          <View style={styles.leftScrollWrap}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.leftActions}
+            >
+              {pills.map((pill) => {
+                const isViolet = pill.variant !== 'neutral';
+                return (
+                  <TouchableOpacity
+                    key={pill.key}
+                    style={[styles.pillBase, isViolet ? styles.modeBtn : styles.ideasBtn]}
+                    onPress={pill.onPress}
+                    disabled={!pill.onPress}
+                    activeOpacity={pill.onPress ? 0.8 : 1}
+                    accessibilityLabel={pill.label || 'Tool option'}
+                  >
+                    {pill.icon ? (
+                      <Image
+                        source={pill.icon}
+                        style={[
+                          styles.pillIcon,
+                          pill.tintIcon !== false && (isViolet ? styles.pillIconViolet : styles.pillIconViolet),
+                        ]}
+                        resizeMode="contain"
+                      />
+                    ) : null}
+                    {pill.label ? (
+                      <Text
+                        style={isViolet ? styles.modeBtnText : styles.ideasBtnText}
+                        numberOfLines={1}
+                      >
+                        {pill.label}
+                      </Text>
+                    ) : null}
+                    {pill.showChevron ? <Text style={styles.modeBtnChevron}>▾</Text> : null}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+
+          <View style={styles.rightActions}>
+            <TouchableOpacity
+              style={[styles.micBtn, isListening && styles.micBtnActive]}
+              onPress={onToggleListening}
+              activeOpacity={0.78}
+              accessibilityLabel={isListening ? 'Stop voice input' : 'Voice input'}
+            >
+              <Image
+                source={isListening ? ICON_STOP : ICON_MIC}
+                style={[styles.micIcon, isListening && styles.micIconActive]}
+                resizeMode="contain"
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.sendCircleBtn,
+                (!hasText || loading) && styles.sendCircleBtnSoft,
+              ]}
+              onPress={onSubmit}
+              disabled={loading}
+              activeOpacity={0.86}
+              accessibilityLabel="Generate"
+            >
+              {loading ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Image source={activeSubmitIcon} style={styles.sendArrowIcon} resizeMode="contain" />
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
       </View>
     </View>
   );
@@ -252,11 +363,10 @@ const styles = StyleSheet.create({
     color: '#B91C1C',
   },
   dockShell: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 30,
-    paddingVertical: 7,
-    paddingHorizontal: 10,
+    borderRadius: 24,
+    paddingTop: 10,
+    paddingBottom: 10,
+    paddingHorizontal: 14,
     backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
     borderColor: TOOL_THEME.violetBorder,
@@ -265,52 +375,129 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.06,
     shadowRadius: 10,
     elevation: 3,
-    gap: 6,
+    gap: 8,
   },
-  plusBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: TOOL_THEME.surface,
+  inputRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  plusIcon: {
-    width: 17,
-    height: 17,
-    tintColor: TOOL_THEME.violet,
+    gap: 8,
   },
   textInput: {
     flex: 1,
     fontSize: 15,
+    lineHeight: 21,
     color: TOOL_THEME.textPrimary,
-    maxHeight: 92,
-    paddingVertical: 6,
-    paddingHorizontal: 4,
+    minHeight: 34,
+    maxHeight: 96,
+    paddingVertical: 3,
+    paddingHorizontal: 2,
+  },
+  clearBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clearIcon: {
+    width: 12,
+    height: 12,
+    tintColor: '#64748B',
+  },
+  actionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  leftScrollWrap: {
+    flex: 1,
+    minWidth: 0,
+    overflow: 'hidden',
+  },
+  leftActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingRight: 4,
+  },
+  rightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
+  },
+  pillBase: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 34,
+    paddingHorizontal: 10,
+    borderRadius: 17,
+    flexShrink: 0,
+  },
+  modeBtn: {
+    backgroundColor: TOOL_THEME.violetLight,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.violetBorder,
+  },
+  pillIcon: {
+    width: 15,
+    height: 15,
+  },
+  pillIconViolet: {
+    tintColor: TOOL_THEME.violet,
+  },
+  modeBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: TOOL_THEME.violetText,
+  },
+  modeBtnChevron: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: TOOL_THEME.violet,
+    marginTop: -1,
+  },
+  ideasBtn: {
+    backgroundColor: TOOL_THEME.surface,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.border,
+  },
+  ideasBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: TOOL_THEME.textSecondary,
   },
   micBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'transparent',
+    backgroundColor: TOOL_THEME.surface,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   micBtnActive: {
     backgroundColor: '#EF4444',
+    borderColor: '#EF4444',
   },
   micIcon: {
-    width: 22,
-    height: 22,
-    tintColor: '#64748B',
+    width: 19,
+    height: 19,
+    tintColor: '#475569',
   },
   micIconActive: {
+    width: 15,
+    height: 15,
     tintColor: '#FFFFFF',
   },
   sendCircleBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#6355E6',
     alignItems: 'center',
     justifyContent: 'center',
@@ -321,11 +508,12 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   sendCircleBtnSoft: {
-    backgroundColor: '#7C70EC',
+    backgroundColor: '#948CF0',
+    shadowOpacity: 0.12,
   },
   sendArrowIcon: {
-    width: 21,
-    height: 21,
+    width: 18,
+    height: 18,
     tintColor: '#FFFFFF',
   },
 });

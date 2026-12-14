@@ -22,6 +22,10 @@ import { useSpeechToText } from '../../hooks/useSpeechToText';
 import { copyToClipboard } from '../../utils/clipboard';
 import { downloadCodeFile, shareCodeSnippet } from '../../utils/codeFileExport';
 import {
+  ICON_COPY,
+  ICON_DOWNLOAD,
+  ICON_EYE,
+  ICON_TOOL_CODE,
   TOOL_THEME,
   ToolBottomInputBar,
   ToolTopBar,
@@ -290,48 +294,6 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
             </View>
           </View>
 
-          {/* LANGUAGE SELECTOR CARD */}
-          <TouchableOpacity
-            style={styles.langSelectorCard}
-            onPress={() => setLanguageModalVisible(true)}
-            activeOpacity={0.85}
-          >
-            <View style={[styles.langLogoBadge, { backgroundColor: selectedLang.badgeBg }]}>
-              <Image source={selectedLang.logo} style={styles.langLogoImg} resizeMode="contain" />
-            </View>
-            <View style={styles.langSelectorTextWrap}>
-              <Text style={styles.langSelectorLabel}>Select Language</Text>
-              <View style={styles.langValueRow}>
-                <Text style={styles.langSelectorValue}>{selectedLang.name}</Text>
-                <View style={styles.extPill}>
-                  <Text style={styles.extPillText}>.{selectedLang.ext}</Text>
-                </View>
-              </View>
-            </View>
-            <View style={styles.chevronCircle}>
-              <Text style={styles.chevronText}>⌄</Text>
-            </View>
-          </TouchableOpacity>
-
-          {/* QUICK PROMPT IDEAS (when empty / pre-generation) */}
-          {!result && !generating && (
-            <View style={styles.emptyStageBox}>
-              <Text style={styles.quickTitle}>Try an idea or speak below</Text>
-              <View style={styles.ideaWrap}>
-                {QUICK_IDEAS.map((idea) => (
-                  <TouchableOpacity
-                    key={idea}
-                    style={styles.ideaChip}
-                    onPress={() => setPrompt(idea)}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={styles.ideaChipText}>{idea}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          )}
-
           {/* LOADING CARD */}
           {generating && !result && (
             <View style={styles.generatingCard}>
@@ -373,7 +335,10 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
                     onPress={handleCopyCode}
                     activeOpacity={0.8}
                   >
-                    <Text style={styles.copyPillText}>{copiedCode ? '✓ Copied' : '⧉ Copy'}</Text>
+                    {!copiedCode && (
+                      <Image source={ICON_COPY} style={styles.copyPillIcon} resizeMode="contain" />
+                    )}
+                    <Text style={styles.copyPillText}>{copiedCode ? '✓ Copied' : 'Copy'}</Text>
                   </TouchableOpacity>
                 </View>
 
@@ -435,7 +400,7 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
                     <ActivityIndicator size="small" color={TOOL_THEME.violet} />
                   ) : (
                     <>
-                      <Text style={styles.downloadBtnIcon}>↓</Text>
+                      <Image source={ICON_DOWNLOAD} style={styles.downloadBtnIconImg} resizeMode="contain" />
                       <Text style={styles.downloadBtnText}>Download</Text>
                     </>
                   )}
@@ -450,7 +415,7 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
                   }}
                   activeOpacity={0.88}
                 >
-                  <Text style={styles.previewBtnIcon}>◉</Text>
+                  <Image source={ICON_EYE} style={styles.previewBtnIconImg} resizeMode="contain" />
                   <Text style={styles.previewBtnText}>Preview</Text>
                 </TouchableOpacity>
               </View>
@@ -458,7 +423,7 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
           )}
         </ScrollView>
 
-        {/* UNIFIED BOTTOM FLOATING WHITE/VIOLET INPUT BAR WITH MIC LOGO */}
+        {/* UNIFIED BOTTOM FLOATING WHITE/VIOLET INPUT BAR WITH TOOL ICON & MIC */}
         <ToolBottomInputBar
           value={prompt}
           onChangeText={setPrompt}
@@ -467,6 +432,10 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
           onToggleListening={toggleListening}
           onSubmit={handleGenerateCode}
           loading={generating}
+          toolIcon={ICON_TOOL_CODE}
+          modeLabel={selectedLang.name}
+          onPressMode={() => setLanguageModalVisible(true)}
+          ideasLabel="Ideas"
           onPressPlus={() => setIdeasModalVisible(true)}
           maxLength={MAX_PROMPT_LENGTH}
           bottomInset={insets.bottom}
@@ -694,7 +663,7 @@ export const AICodeGeneratorScreen = ({ navigation }: any) => {
 
             <View style={styles.previewFooterRow}>
               <TouchableOpacity style={styles.downloadBtn} onPress={handleDownload} activeOpacity={0.85}>
-                <Text style={styles.downloadBtnIcon}>↓</Text>
+                <Image source={ICON_DOWNLOAD} style={styles.downloadBtnIconImg} resizeMode="contain" />
                 <Text style={styles.downloadBtnText}>Download .{activeLangSpec.ext}</Text>
               </TouchableOpacity>
               <TouchableOpacity
@@ -1004,12 +973,20 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   copyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     backgroundColor: '#1F2937',
     borderWidth: 1,
     borderColor: '#374151',
     borderRadius: 9,
     paddingHorizontal: 10,
     paddingVertical: 5,
+  },
+  copyPillIcon: {
+    width: 13,
+    height: 13,
+    tintColor: '#F8FAFC',
   },
   copyPillDone: {
     backgroundColor: '#065F46',
@@ -1108,10 +1085,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 7,
   },
-  downloadBtnIcon: {
-    fontSize: 16,
-    fontWeight: '900',
-    color: TOOL_THEME.violet,
+  downloadBtnIconImg: {
+    width: 17,
+    height: 17,
+    tintColor: TOOL_THEME.violet,
   },
   downloadBtnText: {
     fontSize: 15,
@@ -1133,9 +1110,10 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 4,
   },
-  previewBtnIcon: {
-    fontSize: 15,
-    color: '#FFFFFF',
+  previewBtnIconImg: {
+    width: 17,
+    height: 17,
+    tintColor: '#FFFFFF',
   },
   previewBtnText: {
     fontSize: 15,

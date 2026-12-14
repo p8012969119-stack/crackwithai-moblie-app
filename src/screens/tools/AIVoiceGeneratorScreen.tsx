@@ -23,6 +23,9 @@ import { useAuth } from '../../store/AuthContext';
 import { copyToClipboard } from '../../utils/clipboard';
 import { downloadCodeFile } from '../../utils/codeFileExport';
 import {
+  ICON_COPY,
+  ICON_DOWNLOAD,
+  ICON_TOOL_VOICE,
   TOOL_THEME,
   ToolBottomInputBar,
   ToolTopBar,
@@ -224,68 +227,6 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
             </Text>
           </View>
 
-          {/* 2-COLUMN WHITE STUDIO CONTROLS */}
-          <View style={styles.bentoRow}>
-            <TouchableOpacity
-              style={styles.studioCard}
-              onPress={() => setVoiceModalOpen(true)}
-              activeOpacity={0.85}
-            >
-              <View style={styles.cardTopRow}>
-                <Text style={styles.cardTitle}>Voice Model</Text>
-                <View style={styles.cardIconBadge}>
-                  <Image source={ICON_WAVEFORM} style={styles.cardIconViolet} resizeMode="contain" />
-                </View>
-              </View>
-
-              <Text style={styles.cardBigText}>{selectedVoice.name}</Text>
-
-              <View style={styles.chipTag}>
-                <Text style={styles.chipTagText}>{selectedVoice.label}</Text>
-              </View>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.studioCard}
-              onPress={() => setSpeedModalOpen(true)}
-              activeOpacity={0.85}
-            >
-              <View style={styles.cardTopRow}>
-                <Text style={styles.cardTitle}>Tempo Speed</Text>
-                <View style={styles.cardIconBadge}>
-                  <Image source={ICON_SPEED} style={styles.cardIconViolet} resizeMode="contain" />
-                </View>
-              </View>
-
-              <Text style={styles.cardBigText}>{activeSpeedObj.shortLabel}</Text>
-
-              <View style={styles.chipTag}>
-                <Text style={styles.chipTagText}>{activeSpeedObj.label}</Text>
-              </View>
-            </TouchableOpacity>
-          </View>
-
-          {/* SAMPLE SCRIPTS WHEN IDLE */}
-          {!generatedVoice && (
-            <View style={styles.emptyStageBox}>
-              <Text style={styles.quickTitle}>Try a sample script or use Voice Input</Text>
-              <View style={styles.ideaList}>
-                {SCRIPT_IDEAS.map((sample) => (
-                  <TouchableOpacity
-                    key={sample}
-                    style={styles.ideaChip}
-                    onPress={() => setScript(sample)}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={styles.ideaChipText} numberOfLines={2}>
-                      {sample}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          )}
-
           {/* GENERATED VOICE PLAYER CARD */}
           {generatedVoice && (
             <View style={styles.resultCard}>
@@ -345,6 +286,9 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
                   }}
                   activeOpacity={0.82}
                 >
+                  {!copiedScript && (
+                    <Image source={ICON_COPY} style={styles.secondaryActionIcon} resizeMode="contain" />
+                  )}
                   <Text style={styles.secondaryActionText}>
                     {copiedScript ? '✓ Copied' : 'Copy'}
                   </Text>
@@ -367,6 +311,7 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
                   }}
                   activeOpacity={0.82}
                 >
+                  <Image source={ICON_DOWNLOAD} style={styles.secondaryActionIcon} resizeMode="contain" />
                   <Text style={styles.secondaryActionText}>Save</Text>
                 </TouchableOpacity>
               </View>
@@ -374,7 +319,7 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
           )}
         </ScrollView>
 
-        {/* UNIFIED BOTTOM FLOATING WHITE/VIOLET INPUT BAR WITH MIC LOGO */}
+        {/* UNIFIED BOTTOM FLOATING WHITE/VIOLET INPUT BAR WITH TOOL ICON & MIC */}
         <ToolBottomInputBar
           value={script}
           onChangeText={setScript}
@@ -383,6 +328,21 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
           onToggleListening={toggleListening}
           onSubmit={handleGenerateVoice}
           loading={generating}
+          toolIcon={ICON_TOOL_VOICE}
+          modeLabel={selectedVoice.name}
+          onPressMode={() => setVoiceModalOpen(true)}
+          extraPills={[
+            {
+              key: 'speed',
+              icon: ICON_SPEED,
+              label: activeSpeedObj.shortLabel,
+              onPress: () => setSpeedModalOpen(true),
+              variant: 'violet',
+              showChevron: true,
+              tintIcon: true,
+            },
+          ]}
+          ideasLabel="Scripts"
           onPressPlus={() => setIdeasModalOpen(true)}
           maxLength={1000}
           bottomInset={insets.bottom}
@@ -722,8 +682,15 @@ const styles = StyleSheet.create({
     backgroundColor: TOOL_THEME.violetLight,
     borderWidth: 1.5,
     borderColor: TOOL_THEME.violetBorder,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 5,
+  },
+  secondaryActionIcon: {
+    width: 15,
+    height: 15,
+    tintColor: TOOL_THEME.violet,
   },
   secondaryActionText: {
     fontSize: 13,

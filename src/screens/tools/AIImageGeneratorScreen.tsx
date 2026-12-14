@@ -23,8 +23,10 @@ import { useAuth } from '../../store/AuthContext';
 import { copyToClipboard } from '../../utils/clipboard';
 import { downloadImageAsset } from '../../utils/codeFileExport';
 import {
+  ICON_COPY,
   ICON_DOWNLOAD,
   ICON_SPARKLES,
+  ICON_TOOL_IMAGE,
   TOOL_THEME,
   ToolBottomInputBar,
   ToolTopBar,
@@ -263,72 +265,6 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
             </Text>
           </View>
 
-          {/* 2-COLUMN WHITE STUDIO CONTROLS */}
-          <View style={styles.bentoRow}>
-            <TouchableOpacity
-              style={styles.studioTile}
-              onPress={() => setStyleModalOpen(true)}
-              activeOpacity={0.85}
-            >
-              <View style={styles.tileTopRow}>
-                <Text style={styles.tileLabel}>Art Style</Text>
-                <View style={styles.tileIconBadge}>
-                  <Image source={ICON_PALETTE} style={styles.tileIconImg} resizeMode="contain" />
-                </View>
-              </View>
-
-              <Text style={styles.tilePrimaryVal} numberOfLines={1}>
-                {selectedStyle.label}
-              </Text>
-
-              <View style={styles.tileFooterTag}>
-                <View style={[styles.orbDot, { backgroundColor: selectedStyle.orbColor }]} />
-                <Text style={styles.tileFooterText}>Tap to change</Text>
-              </View>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.studioTile}
-              onPress={() => setRatioModalOpen(true)}
-              activeOpacity={0.85}
-            >
-              <View style={styles.tileTopRow}>
-                <Text style={styles.tileLabel}>Canvas Ratio</Text>
-                <View style={styles.tileIconBadge}>
-                  <Image source={ICON_RATIO} style={styles.tileIconImg} resizeMode="contain" />
-                </View>
-              </View>
-
-              <Text style={styles.tilePrimaryVal}>{selectedRatio.id}</Text>
-
-              <View style={styles.tileFooterTag}>
-                <View style={styles.greenDot} />
-                <Text style={styles.tileFooterText}>
-                  {selectedRatio.shortLabel} • 8K
-                </Text>
-              </View>
-            </TouchableOpacity>
-          </View>
-
-          {/* QUICK VISUAL IDEAS (when idle) */}
-          {!generatedImage && !generating && (
-            <View style={styles.emptyStageBox}>
-              <Text style={styles.quickTitle}>Try an idea or speak below</Text>
-              <View style={styles.ideaWrap}>
-                {PROMPT_IDEAS.map((idea) => (
-                  <TouchableOpacity
-                    key={idea}
-                    style={styles.ideaChip}
-                    onPress={() => setPrompt(idea)}
-                    activeOpacity={0.8}
-                  >
-                    <Text style={styles.ideaChipText}>{idea}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          )}
-
           {/* LOADING CARD */}
           {generating && (
             <View style={styles.generatingCard}>
@@ -403,6 +339,9 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
                   }}
                   activeOpacity={0.82}
                 >
+                  {!copiedLink && (
+                    <Image source={ICON_COPY} style={styles.copyIconViolet} resizeMode="contain" />
+                  )}
                   <Text style={styles.copyLinkBtnText}>
                     {copiedLink ? '✓ Copied' : 'Copy Link'}
                   </Text>
@@ -428,7 +367,7 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
           )}
         </ScrollView>
 
-        {/* UNIFIED BOTTOM FLOATING WHITE/VIOLET INPUT BAR WITH MIC LOGO */}
+        {/* UNIFIED BOTTOM FLOATING WHITE/VIOLET INPUT BAR WITH TOOL ICON & MIC */}
         <ToolBottomInputBar
           value={prompt}
           onChangeText={setPrompt}
@@ -437,6 +376,21 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
           onToggleListening={toggleListening}
           onSubmit={handleGenerateImage}
           loading={generating}
+          toolIcon={ICON_TOOL_IMAGE}
+          modeLabel={selectedStyle.label}
+          onPressMode={() => setStyleModalOpen(true)}
+          extraPills={[
+            {
+              key: 'ratio',
+              icon: ICON_RATIO,
+              label: selectedRatio.id,
+              onPress: () => setRatioModalOpen(true),
+              variant: 'violet',
+              showChevron: true,
+              tintIcon: false,
+            },
+          ]}
+          ideasLabel="Ideas"
           onPressPlus={() => setIdeasModalOpen(true)}
           maxLength={500}
           bottomInset={insets.bottom}
@@ -862,8 +816,15 @@ const styles = StyleSheet.create({
     backgroundColor: TOOL_THEME.violetLight,
     borderWidth: 1.5,
     borderColor: TOOL_THEME.violetBorder,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
+  },
+  copyIconViolet: {
+    width: 15,
+    height: 15,
+    tintColor: TOOL_THEME.violet,
   },
   copyLinkBtnText: {
     fontSize: 14,

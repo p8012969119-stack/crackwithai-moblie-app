@@ -3,8 +3,11 @@ import {
   ActivityIndicator,
   Alert,
   BackHandler,
+  Image,
   KeyboardAvoidingView,
+  Modal,
   Platform,
+  Pressable,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -15,11 +18,29 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { aiApi } from '../../api/aiApi';
+import { useSpeechToText } from '../../hooks/useSpeechToText';
 import { copyToClipboard } from '../../utils/clipboard';
 import { downloadCodeFile } from '../../utils/codeFileExport';
-import { TOOL_THEME, ToolTopBar } from './AiToolChrome';
+import {
+  ICON_CLEAR,
+  ICON_COPY,
+  ICON_DOWNLOAD,
+  ICON_SPARKLES,
+  ICON_TOOL_EMAIL,
+  ICON_WAND,
+  TOOL_THEME,
+  ToolBottomInputBar,
+  ToolTopBar,
+} from './AiToolChrome';
 
 const TONES = ['Professional', 'Friendly', 'Urgent'] as const;
+
+const EMAIL_TEMPLATES = [
+  'Follow up after a job interview and thank the hiring team',
+  'Request a 15-minute project sync meeting next week',
+  'Send a concise weekly progress update to my manager',
+  'Politely decline an invitation while keeping the door open',
+];
 
 export const AIEmailWriterScreen = ({ navigation }: any) => {
   const insets = useSafeAreaInsets();
@@ -34,12 +55,19 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
   const [selectedTone, setSelectedTone] = useState<string>('Professional');
   const [focusedField, setFocusedField] = useState<string | null>(null);
   const [composerCollapsed, setComposerCollapsed] = useState(false);
+  const [toneModalOpen, setToneModalOpen] = useState(false);
+  const [ideasModalOpen, setIdeasModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [generatedEmail, setGeneratedEmail] = useState<{
     subject: string;
     body: string;
   } | null>(null);
+
+  const { isListening, toggleListening, stopListening } = useSpeechToText({
+    getCurrentText: () => prompt,
+    onTextReceived: (text) => setPrompt(text.slice(0, 1000)),
+  });
 
   const showToast = (message: string) => {
     setToastMessage(message);
@@ -133,6 +161,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
   };
 
   const handleResetAll = () => {
+    stopListening();
     setPrompt('');
     setRecipientEmail('');
     setCcEmail('');
@@ -182,7 +211,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
         <ScrollView
           ref={scrollViewRef}
           style={styles.flex}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 28 }]}
+          contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
@@ -363,7 +392,10 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
                     <Text style={styles.generateButtonText}>Writing your email...</Text>
                   </View>
                 ) : (
-                  <Text style={styles.generateButtonText}>Generate my email</Text>
+                  <View style={styles.loadingRow}>
+                    <Image source={ICON_WAND} style={styles.generateBtnIcon} resizeMode="contain" />
+                    <Text style={styles.generateButtonText}>Generate my email</Text>
+                  </View>
                 )}
               </TouchableOpacity>
             </View>
@@ -418,6 +450,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
                   }}
                   activeOpacity={0.85}
                 >
+                  <Image source={ICON_COPY} style={styles.btnIconWhite} resizeMode="contain" />
                   <Text style={styles.violetActionBtnText}>Copy</Text>
                 </TouchableOpacity>
 
@@ -429,6 +462,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
                   }}
                   activeOpacity={0.84}
                 >
+                  <Image source={ICON_COPY} style={styles.btnIconViolet} resizeMode="contain" />
                   <Text style={styles.violetOutlineBtnText}>Copy Subject</Text>
                 </TouchableOpacity>
 
@@ -437,6 +471,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
                   onPress={handleDownloadText}
                   activeOpacity={0.84}
                 >
+                  <Image source={ICON_DOWNLOAD} style={styles.btnIconViolet} resizeMode="contain" />
                   <Text style={styles.violetOutlineBtnText}>Download</Text>
                 </TouchableOpacity>
 
@@ -448,13 +483,101 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
                   }}
                   activeOpacity={0.84}
                 >
+                  <Image source={ICON_CLEAR} style={styles.btnIconMuted} resizeMode="contain" />
                   <Text style={styles.neutralOutlineBtnText}>Clear</Text>
                 </TouchableOpacity>
               </View>
             </View>
           )}
         </ScrollView>
+
+        {/* UNIFIED BOTTOM FLOATING WHITE/VIOLET INPUT BAR WITH EMAIL ICON & MIC */}
+        <ToolBottomInputBar
+          value={prompt}
+          onChangeText={setPrompt}
+          placeholder="Describe or speak your email..."
+          isListening={isListening}
+          onToggleListening={toggleListening}
+          onSubmit={handleGenerateEmail}
+          loading={generating}
+          toolIcon={ICON_TOOL_EMAIL}
+          modeLabel={selectedTone}
+          onPressMode={() => setToneModalOpen(true)}
+          ideasLabel="Templates"
+          onPressPlus={() => setIdeasModalOpen(true)}
+          maxLength={1000}
+          bottomInset={insets.bottom}
+        />
       </KeyboardAvoidingView>
+
+      {/* TONE PICKER MODAL */}
+      <Modal
+        visible={toneModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setToneModalOpen(false)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setToneModalOpen(false)}>
+          <Pressable style={[styles.sheetCard, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Select Email Tone</Text>
+            {TONES.map((tone) => {
+              const active = selectedTone === tone;
+              return (
+                <TouchableOpacity
+                  key={tone}
+                  style={[styles.sheetOptionRow, active && styles.sheetOptionRowActive]}
+                  onPress={() => {
+                    setSelectedTone(tone);
+                    setToneModalOpen(false);
+                  }}
+                >
+                  <Image source={ICON_TOOL_EMAIL} style={styles.sheetOptionIcon} resizeMode="contain" />
+                  <View style={styles.flex}>
+                    <Text style={styles.sheetOptionName}>{tone}</Text>
+                    <Text style={styles.sheetOptionDesc}>
+                      {tone === 'Professional'
+                        ? 'Polished, clear & business-ready'
+                        : tone === 'Friendly'
+                          ? 'Warm, approachable & conversational'
+                          : 'Direct, concise & action-oriented'}
+                    </Text>
+                  </View>
+                  {active && <Text style={styles.sheetCheck}>✓</Text>}
+                </TouchableOpacity>
+              );
+            })}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* QUICK EMAIL TEMPLATES MODAL */}
+      <Modal
+        visible={ideasModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setIdeasModalOpen(false)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setIdeasModalOpen(false)}>
+          <Pressable style={[styles.sheetCard, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Email Prompt Templates</Text>
+            {EMAIL_TEMPLATES.map((tpl) => (
+              <TouchableOpacity
+                key={tpl}
+                style={styles.sheetOptionRow}
+                onPress={() => {
+                  setPrompt(tpl);
+                  setIdeasModalOpen(false);
+                }}
+              >
+                <Image source={ICON_SPARKLES} style={styles.sheetOptionIcon} resizeMode="contain" />
+                <Text style={styles.ideaPromptText}>{tpl}</Text>
+              </TouchableOpacity>
+            ))}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -468,6 +591,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 14,
+    paddingBottom: 24,
     gap: 16,
   },
 
@@ -668,6 +792,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#FFFFFF',
   },
+  generateBtnIcon: {
+    width: 18,
+    height: 18,
+    tintColor: '#FFFFFF',
+  },
 
   generatedPanel: {
     borderRadius: 20,
@@ -767,9 +896,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   violetActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     backgroundColor: TOOL_THEME.violet,
     borderRadius: 14,
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingVertical: 11,
     shadowColor: TOOL_THEME.violet,
     shadowOffset: { width: 0, height: 3 },
@@ -783,11 +915,14 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   violetOutlineBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     backgroundColor: TOOL_THEME.violetLight,
     borderWidth: 1,
     borderColor: TOOL_THEME.violetBorder,
     borderRadius: 14,
-    paddingHorizontal: 14,
+    paddingHorizontal: 13,
     paddingVertical: 11,
   },
   violetOutlineBtnText: {
@@ -796,16 +931,103 @@ const styles = StyleSheet.create({
     color: TOOL_THEME.violet,
   },
   neutralOutlineBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     backgroundColor: TOOL_THEME.surface,
     borderWidth: 1,
     borderColor: TOOL_THEME.border,
     borderRadius: 14,
-    paddingHorizontal: 14,
+    paddingHorizontal: 13,
     paddingVertical: 11,
   },
   neutralOutlineBtnText: {
     fontSize: 13,
     fontWeight: '700',
     color: TOOL_THEME.textSecondary,
+  },
+  btnIconWhite: {
+    width: 15,
+    height: 15,
+    tintColor: '#FFFFFF',
+  },
+  btnIconViolet: {
+    width: 15,
+    height: 15,
+    tintColor: TOOL_THEME.violet,
+  },
+  btnIconMuted: {
+    width: 13,
+    height: 13,
+    tintColor: TOOL_THEME.textSecondary,
+  },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.42)',
+    justifyContent: 'flex-end',
+  },
+  sheetCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+  },
+  sheetHandle: {
+    width: 42,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  sheetTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: TOOL_THEME.textPrimary,
+    marginBottom: 12,
+  },
+  sheetOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    marginBottom: 8,
+    backgroundColor: TOOL_THEME.surface,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.border,
+  },
+  sheetOptionRowActive: {
+    backgroundColor: TOOL_THEME.violetLight,
+    borderColor: '#C4B5FD',
+  },
+  sheetOptionIcon: {
+    width: 18,
+    height: 18,
+    tintColor: TOOL_THEME.violet,
+  },
+  sheetOptionName: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: TOOL_THEME.textPrimary,
+  },
+  sheetOptionDesc: {
+    fontSize: 12,
+    color: TOOL_THEME.textMuted,
+    marginTop: 1,
+  },
+  sheetCheck: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: TOOL_THEME.violet,
+  },
+  ideaPromptText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: TOOL_THEME.textPrimary,
+    lineHeight: 19,
   },
 });
