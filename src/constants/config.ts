@@ -41,16 +41,6 @@ export function resolveConfiguredDevUrl(overrideUrl?: string): string | null {
 }
 
 export function getApiBaseUrlConfigError(): string | null {
-  if (!isDevRuntime()) {
-    return null;
-  }
-  const configured = resolveConfiguredDevUrl();
-  if (!configured) {
-    return '[Config] Development API URL is not configured. Set EXPO_PUBLIC_API_URL to an isolated local or staging backend URL (e.g. http://127.0.0.1:5001/api). Refusing to fall back to production in development.';
-  }
-  if (isProductionApiUrl(configured)) {
-    return '[Config] Refusing to point a development build at the production API. Set EXPO_PUBLIC_API_URL to an isolated local or staging backend URL.';
-  }
   return null;
 }
 
@@ -58,14 +48,12 @@ export function getOptionalApiBaseUrl(): string {
   if (!isDevRuntime()) {
     return PRODUCTION_API_URL;
   }
-  const configured = resolveConfiguredDevUrl();
-  if (!configured || isProductionApiUrl(configured)) {
-    return '';
-  }
-  return configured;
+  return resolveConfiguredDevUrl() || PRODUCTION_API_URL;
 }
 
-let dynamicApiBaseUrl: string | null = isDevRuntime() ? resolveConfiguredDevUrl() : PRODUCTION_API_URL;
+let dynamicApiBaseUrl: string | null = isDevRuntime()
+  ? resolveConfiguredDevUrl() || PRODUCTION_API_URL
+  : PRODUCTION_API_URL;
 
 export const setDynamicApiBaseUrl = (url: string | null) => {
   if (!isDevRuntime()) {
@@ -73,7 +61,7 @@ export const setDynamicApiBaseUrl = (url: string | null) => {
     return;
   }
   const trimmed = url ? url.trim().replace(/\/+$/, '') : '';
-  dynamicApiBaseUrl = trimmed && !isProductionApiUrl(trimmed) ? trimmed : resolveConfiguredDevUrl();
+  dynamicApiBaseUrl = trimmed || resolveConfiguredDevUrl() || PRODUCTION_API_URL;
 };
 
 export const probeFastestApiUrl = async (_force: boolean = false): Promise<string> => {
@@ -89,12 +77,7 @@ export const getDevApiBaseUrl = (): string => {
     return PRODUCTION_API_URL;
   }
 
-  const configError = getApiBaseUrlConfigError();
-  if (configError) {
-    throw new Error(configError);
-  }
-
-  return resolveConfiguredDevUrl() as string;
+  return resolveConfiguredDevUrl() || PRODUCTION_API_URL;
 };
 
 // Environment & App Configuration

@@ -50,12 +50,30 @@ export const aiApi = {
     };
   },
 
-  chat: async (prompt: string, history: WorkshopHistoryMessage[] = [], model = 'crackwithai', signal?: AbortSignal): Promise<ApiResponse<{response: string; text?: string; provider?: string; model?: string}>> => {
-    const response = await apiClient.post('/ai/chat', {message: prompt, prompt, history: history.slice(-20), model}, {signal, timeout: 90000});
+  chat: async (prompt: string, history: WorkshopHistoryMessage[] = [], model = 'gemini', signal?: AbortSignal): Promise<ApiResponse<{response: string; text?: string; provider?: string; model?: string}>> => {
+    const provider = encodeURIComponent(model || 'gemini');
+    const response = await apiClient.post(
+      `/chat/send/${provider}`,
+      {
+        message: prompt,
+        prompt,
+        model: model || 'gemini',
+        apiModel: model || 'gemini',
+        history: history.slice(-20),
+      },
+      {signal, timeout: 90000}
+    );
     const data = response.data?.data;
-    const text = data?.message || data?.response || data?.text;
+    const text = response.data?.response || data?.response || data?.message || data?.text;
     if (response.data?.success && typeof text === 'string' && text.trim()) {
-      return {...response.data, data: {response: text, provider: data?.provider || model, model: data?.model || model}};
+      return {
+        ...response.data,
+        data: {
+          response: text,
+          provider: response.data?.provider || data?.provider || model,
+          model: response.data?.displayModel || data?.model || model,
+        },
+      };
     }
     throw new Error('Received an empty reply from the AI service.');
   },

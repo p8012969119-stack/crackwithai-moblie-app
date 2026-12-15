@@ -25,9 +25,9 @@ import {
   ICON_CLEAR,
   ICON_COPY,
   ICON_DOWNLOAD,
+  ICON_PLUS,
   ICON_SPARKLES,
   ICON_TOOL_EMAIL,
-  ICON_WAND,
   TOOL_THEME,
   ToolBottomInputBar,
   ToolTopBar,
@@ -54,7 +54,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
   const [linkText, setLinkText] = useState('');
   const [selectedTone, setSelectedTone] = useState<string>('Professional');
   const [focusedField, setFocusedField] = useState<string | null>(null);
-  const [composerCollapsed, setComposerCollapsed] = useState(false);
+  const [detailsModalOpen, setDetailsModalOpen] = useState(false);
   const [toneModalOpen, setToneModalOpen] = useState(false);
   const [ideasModalOpen, setIdeasModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -140,13 +140,11 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
           subject: res.data.subject || cleanSubject || 'Email Update',
           body: res.data.body.replace(/CrackWithAI Team/gi, '[Your Name]'),
         });
-        setComposerCollapsed(true);
       } else {
         setGeneratedEmail({
           subject: cleanSubject || `Regarding: ${(cleanBody || cleanPrompt).slice(0, 35)}`,
           body: `Dear Recipient,\n\nI am writing to communicate regarding: ${cleanPrompt}.\n\nPlease let me know if you need any additional details.\n\nBest regards,\n[Your Name]`,
         });
-        setComposerCollapsed(true);
       }
     } catch (err: any) {
       console.warn('[AIEmailWriterScreen] Error generating email:', err?.message || err);
@@ -154,7 +152,6 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
         subject: cleanSubject || `Regarding: ${(cleanBody || cleanPrompt).slice(0, 35)}`,
         body: `Dear Recipient,\n\nI am writing to follow up regarding: ${cleanPrompt}.\n\nPlease let me know if any further details are required.\n\nBest regards,\n[Your Name]`,
       });
-      setComposerCollapsed(true);
     } finally {
       setGenerating(false);
     }
@@ -169,9 +166,12 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
     setSubjectHint('');
     setLinkText('');
     setGeneratedEmail(null);
-    setComposerCollapsed(false);
     setToastMessage(null);
   };
+
+  const hasOptionalDetails = Boolean(
+    recipientEmail.trim() || ccEmail.trim() || bccEmail.trim() || subjectHint.trim() || linkText.trim()
+  );
 
   const handleDownloadText = async () => {
     if (!generatedEmail) return;
@@ -230,173 +230,27 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
             </View>
           )}
 
-          {/* COLLAPSED INPUTS SUMMARY BANNER */}
-          {generatedEmail && composerCollapsed && (
+          {/* OPTIONAL DETAILS SUMMARY CHIP (only when To / Subject / Link are filled) */}
+          {hasOptionalDetails && (
             <View style={styles.collapsedBanner}>
               <View style={styles.collapsedInfo}>
-                <Text style={styles.collapsedLabel}>INPUTS SAVED</Text>
-                <Text style={styles.collapsedMeta} numberOfLines={2}>
-                  {selectedTone}
-                  {recipientEmail.trim() ? ` • ${recipientEmail.trim()}` : ''}
-                  {subjectHint.trim() ? ` • ${subjectHint.trim()}` : ''}
+                <Text style={styles.collapsedLabel}>EMAIL DETAILS</Text>
+                <Text style={styles.collapsedMeta} numberOfLines={1}>
+                  {[
+                    recipientEmail.trim() ? `To: ${recipientEmail.trim()}` : '',
+                    subjectHint.trim() ? `Subject: ${subjectHint.trim()}` : '',
+                    linkText.trim() ? `CTA: ${linkText.trim()}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' • ')}
                 </Text>
               </View>
               <TouchableOpacity
                 style={styles.editInputsBtn}
-                onPress={() => setComposerCollapsed(false)}
+                onPress={() => setDetailsModalOpen(true)}
                 activeOpacity={0.85}
               >
-                <Text style={styles.editInputsBtnText}>Edit inputs</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {/* COMPOSER FORM */}
-          {(!generatedEmail || !composerCollapsed) && (
-            <View style={styles.composerCard}>
-              {/* TONE CHIPS */}
-              <View style={styles.toneSection}>
-                <Text style={styles.toneSectionLabel}>Tone</Text>
-                <View style={styles.toneRow}>
-                  {TONES.map((tone) => {
-                    const active = selectedTone === tone;
-                    return (
-                      <TouchableOpacity
-                        key={tone}
-                        style={[styles.toneChip, active && styles.toneChipActive]}
-                        onPress={() => setSelectedTone(tone)}
-                        activeOpacity={0.84}
-                      >
-                        <Text style={[styles.toneChipText, active && styles.toneChipTextActive]}>
-                          {tone}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* TO */}
-              <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>To</Text>
-                <TextInput
-                  style={[styles.inputBox, focusedField === 'to' && styles.inputBoxFocused]}
-                  placeholder="jane@company.com"
-                  placeholderTextColor={TOOL_THEME.placeholder}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  value={recipientEmail}
-                  onChangeText={setRecipientEmail}
-                  onFocus={() => setFocusedField('to')}
-                  onBlur={() => setFocusedField(null)}
-                />
-              </View>
-
-              {/* CC / BCC */}
-              <View style={styles.twoColRow}>
-                <View style={[styles.fieldGroup, styles.flex]}>
-                  <Text style={styles.fieldLabelSmall}>Cc</Text>
-                  <TextInput
-                    style={[styles.inputBox, focusedField === 'cc' && styles.inputBoxFocused]}
-                    placeholder="optional@company.com"
-                    placeholderTextColor={TOOL_THEME.placeholder}
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    value={ccEmail}
-                    onChangeText={setCcEmail}
-                    onFocus={() => setFocusedField('cc')}
-                    onBlur={() => setFocusedField(null)}
-                  />
-                </View>
-                <View style={[styles.fieldGroup, styles.flex]}>
-                  <Text style={styles.fieldLabelSmall}>Bcc</Text>
-                  <TextInput
-                    style={[styles.inputBox, focusedField === 'bcc' && styles.inputBoxFocused]}
-                    placeholder="private@company.com"
-                    placeholderTextColor={TOOL_THEME.placeholder}
-                    keyboardType="email-address"
-                    autoCapitalize="none"
-                    value={bccEmail}
-                    onChangeText={setBccEmail}
-                    onFocus={() => setFocusedField('bcc')}
-                    onBlur={() => setFocusedField(null)}
-                  />
-                </View>
-              </View>
-
-              {/* SUBJECT */}
-              <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>Subject</Text>
-                <TextInput
-                  style={[styles.inputBox, focusedField === 'subject' && styles.inputBoxFocused]}
-                  placeholder="Quick idea for improving conversions"
-                  placeholderTextColor={TOOL_THEME.placeholder}
-                  value={subjectHint}
-                  onChangeText={setSubjectHint}
-                  onFocus={() => setFocusedField('subject')}
-                  onBlur={() => setFocusedField(null)}
-                />
-              </View>
-
-              {/* BODY */}
-              <View style={styles.fieldGroup}>
-                <View style={styles.bodyHeaderRow}>
-                  <Text style={styles.fieldLabel}>Body</Text>
-                  {prompt.trim().length > 0 && (
-                    <TouchableOpacity onPress={() => setPrompt('')} activeOpacity={0.7}>
-                      <Text style={styles.clearLink}>Clear</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-                <TextInput
-                  style={[
-                    styles.inputBox,
-                    styles.textAreaBox,
-                    focusedField === 'body' && styles.inputBoxFocused,
-                  ]}
-                  multiline
-                  textAlignVertical="top"
-                  placeholder="What should this email accomplish?"
-                  placeholderTextColor={TOOL_THEME.placeholder}
-                  value={prompt}
-                  onChangeText={setPrompt}
-                  onFocus={() => setFocusedField('body')}
-                  onBlur={() => setFocusedField(null)}
-                />
-              </View>
-
-              {/* LINK TEXT */}
-              <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>Link text</Text>
-                <TextInput
-                  style={[styles.inputBox, focusedField === 'link' && styles.inputBoxFocused]}
-                  placeholder="Optional CTA, link, deadline, or small detail to include."
-                  placeholderTextColor={TOOL_THEME.placeholder}
-                  value={linkText}
-                  onChangeText={setLinkText}
-                  onFocus={() => setFocusedField('link')}
-                  onBlur={() => setFocusedField(null)}
-                />
-              </View>
-
-              {/* VIOLET ROUNDED PRIMARY CTA BUTTON */}
-              <TouchableOpacity
-                style={[styles.generateButton, generating && styles.generateButtonDisabled]}
-                onPress={handleGenerateEmail}
-                disabled={generating}
-                activeOpacity={0.88}
-              >
-                {generating ? (
-                  <View style={styles.loadingRow}>
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                    <Text style={styles.generateButtonText}>Writing your email...</Text>
-                  </View>
-                ) : (
-                  <View style={styles.loadingRow}>
-                    <Image source={ICON_WAND} style={styles.generateBtnIcon} resizeMode="contain" />
-                    <Text style={styles.generateButtonText}>Generate my email</Text>
-                  </View>
-                )}
+                <Text style={styles.editInputsBtnText}>Edit</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -477,10 +331,7 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
 
                 <TouchableOpacity
                   style={styles.neutralOutlineBtn}
-                  onPress={() => {
-                    setGeneratedEmail(null);
-                    setComposerCollapsed(false);
-                  }}
+                  onPress={() => setGeneratedEmail(null)}
                   activeOpacity={0.84}
                 >
                   <Image source={ICON_CLEAR} style={styles.btnIconMuted} resizeMode="contain" />
@@ -503,12 +354,113 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
           toolIcon={ICON_TOOL_EMAIL}
           modeLabel={selectedTone}
           onPressMode={() => setToneModalOpen(true)}
+          extraPills={[
+            {
+              key: 'details',
+              icon: ICON_PLUS,
+              label: hasOptionalDetails ? 'Details ✓' : 'Details',
+              onPress: () => setDetailsModalOpen(true),
+              variant: 'neutral',
+            },
+          ]}
           ideasLabel="Templates"
           onPressPlus={() => setIdeasModalOpen(true)}
           maxLength={1000}
           bottomInset={insets.bottom}
         />
       </KeyboardAvoidingView>
+
+      {/* OPTIONAL EMAIL DETAILS MODAL (To / Cc / Bcc / Subject / Link) */}
+      <Modal
+        visible={detailsModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setDetailsModalOpen(false)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setDetailsModalOpen(false)}>
+          <Pressable style={[styles.sheetCard, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.panelHeaderRow}>
+              <Text style={styles.sheetTitle}>Optional Email Details</Text>
+              <TouchableOpacity onPress={() => setDetailsModalOpen(false)} activeOpacity={0.8}>
+                <Text style={styles.regeneratePillText}>Done</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabelSmall}>To</Text>
+              <TextInput
+                style={[styles.inputBox, focusedField === 'to' && styles.inputBoxFocused]}
+                placeholder="jane@company.com"
+                placeholderTextColor={TOOL_THEME.placeholder}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                value={recipientEmail}
+                onChangeText={setRecipientEmail}
+                onFocus={() => setFocusedField('to')}
+                onBlur={() => setFocusedField(null)}
+              />
+            </View>
+
+            <View style={[styles.twoColRow, { marginTop: 10 }]}>
+              <View style={[styles.fieldGroup, styles.flex]}>
+                <Text style={styles.fieldLabelSmall}>Cc</Text>
+                <TextInput
+                  style={[styles.inputBox, focusedField === 'cc' && styles.inputBoxFocused]}
+                  placeholder="optional@company.com"
+                  placeholderTextColor={TOOL_THEME.placeholder}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  value={ccEmail}
+                  onChangeText={setCcEmail}
+                  onFocus={() => setFocusedField('cc')}
+                  onBlur={() => setFocusedField(null)}
+                />
+              </View>
+              <View style={[styles.fieldGroup, styles.flex]}>
+                <Text style={styles.fieldLabelSmall}>Bcc</Text>
+                <TextInput
+                  style={[styles.inputBox, focusedField === 'bcc' && styles.inputBoxFocused]}
+                  placeholder="private@company.com"
+                  placeholderTextColor={TOOL_THEME.placeholder}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  value={bccEmail}
+                  onChangeText={setBccEmail}
+                  onFocus={() => setFocusedField('bcc')}
+                  onBlur={() => setFocusedField(null)}
+                />
+              </View>
+            </View>
+
+            <View style={[styles.fieldGroup, { marginTop: 10 }]}>
+              <Text style={styles.fieldLabelSmall}>Subject</Text>
+              <TextInput
+                style={[styles.inputBox, focusedField === 'subject' && styles.inputBoxFocused]}
+                placeholder="Quick idea for improving conversions"
+                placeholderTextColor={TOOL_THEME.placeholder}
+                value={subjectHint}
+                onChangeText={setSubjectHint}
+                onFocus={() => setFocusedField('subject')}
+                onBlur={() => setFocusedField(null)}
+              />
+            </View>
+
+            <View style={[styles.fieldGroup, { marginTop: 10 }]}>
+              <Text style={styles.fieldLabelSmall}>Link / CTA</Text>
+              <TextInput
+                style={[styles.inputBox, focusedField === 'link' && styles.inputBoxFocused]}
+                placeholder="Optional CTA, link, or deadline"
+                placeholderTextColor={TOOL_THEME.placeholder}
+                value={linkText}
+                onChangeText={setLinkText}
+                onFocus={() => setFocusedField('link')}
+                onBlur={() => setFocusedField(null)}
+              />
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {/* TONE PICKER MODAL */}
       <Modal

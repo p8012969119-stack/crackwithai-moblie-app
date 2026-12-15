@@ -568,9 +568,9 @@ export const HomeScreen = ({ navigation }: any) => {
             >
               <View style={styles.toolCardImageContainer}>
                 <Image
-                  source={require('../../assets/tools/ai_code_tool_cover.jpg')}
+                  source={require('../../assets/tools/ai-code-tool.png')}
                   style={styles.toolCardCoverImage}
-                  resizeMode="cover"
+                  resizeMode="contain"
                 />
                 <View style={styles.toolCardBadge}>
                   <Text style={styles.toolCardBadgeText}>AI CODING</Text>
@@ -599,9 +599,9 @@ export const HomeScreen = ({ navigation }: any) => {
             >
               <View style={styles.toolCardImageContainer}>
                 <Image
-                  source={require('../../assets/tools/ai_image_tool_cover.jpg')}
+                  source={require('../../assets/tools/ai-image-tool.png')}
                   style={styles.toolCardCoverImage}
-                  resizeMode="cover"
+                  resizeMode="contain"
                 />
                 <View style={styles.toolCardBadge}>
                   <Text style={styles.toolCardBadgeText}>AI ART</Text>
@@ -630,9 +630,9 @@ export const HomeScreen = ({ navigation }: any) => {
             >
               <View style={styles.toolCardImageContainer}>
                 <Image
-                  source={require('../../assets/tools/ai_email_tool_cover.jpg')}
+                  source={require('../../assets/tools/ai-email-tool.png')}
                   style={styles.toolCardCoverImage}
-                  resizeMode="cover"
+                  resizeMode="contain"
                 />
                 <View style={styles.toolCardBadge}>
                   <Text style={styles.toolCardBadgeText}>AI WRITING</Text>
@@ -661,9 +661,9 @@ export const HomeScreen = ({ navigation }: any) => {
             >
               <View style={styles.toolCardImageContainer}>
                 <Image
-                  source={require('../../assets/tools/ai_voice_tool_cover.jpg')}
+                  source={require('../../assets/tools/ai-voice-tool.png')}
                   style={styles.toolCardCoverImage}
-                  resizeMode="cover"
+                  resizeMode="contain"
                 />
                 <View style={styles.toolCardBadge}>
                   <Text style={styles.toolCardBadgeText}>AI VOICE</Text>
@@ -989,10 +989,10 @@ const styles = StyleSheet.create({
   },
   toolCardImageContainer: {
     width: '100%',
-    height: 125,
+    height: 104,
     borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: '#0F172A',
+    backgroundColor: '#FFFFFF',
     position: 'relative',
     marginBottom: 10,
   },

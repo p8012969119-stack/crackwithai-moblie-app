@@ -49,53 +49,28 @@ export interface CardTheme {
 }
 
 const LOCAL_TOOL_IMAGES: Record<string, any> = {
-  'email': require('../../assets/tools/ai_email_tool_cover.jpg'),
-  'voice': require('../../assets/tools/ai_voice_tool_cover.jpg'),
-  'image': require('../../assets/tools/ai_image_tool_cover.jpg'),
-  'code': require('../../assets/tools/ai_code_tool_cover.jpg'),
+  'email': require('../../assets/tools/ai-email-tool.png'),
+  'voice': require('../../assets/tools/ai-voice-tool.png'),
+  'image': require('../../assets/tools/ai-image-tool.png'),
+  'code': require('../../assets/tools/ai-code-tool.png'),
+};
+
+const UNIFORM_CARD_THEME: CardTheme = {
+  cardBg: '#FFFFFF',
+  borderColor: '#E2E8F0',
+  accent: '#4F46E5',
+  titleColor: '#0F172A',
+  descColor: '#475569',
+  badgeBg: '#EEF2FF',
+  badgeText: '#4F46E5',
+  shadowColor: '#0F172A',
 };
 
 const CARD_THEMES: Record<string, CardTheme> = {
-  code_generator: {
-    cardBg: '#FFEDD5',        // Warm Soft Peach Gold (Reference Image 2 Palette!)
-    borderColor: '#FDBA74',
-    accent: '#EA580C',
-    titleColor: '#0F172A',
-    descColor: '#475569',
-    badgeBg: '#FFD8A8',
-    badgeText: '#C2410C',
-    shadowColor: '#EA580C',
-  },
-  image_generator: {
-    cardBg: '#FFE4E6',        // Soft Warm Rose Coral
-    borderColor: '#FDA4AF',
-    accent: '#E11D48',
-    titleColor: '#0F172A',
-    descColor: '#475569',
-    badgeBg: '#FECDD3',
-    badgeText: '#BE123C',
-    shadowColor: '#E11D48',
-  },
-  email_writer: {
-    cardBg: '#D1FAE5',        // Soft Fresh Mint Green
-    borderColor: '#6EE7B7',
-    accent: '#059669',
-    titleColor: '#0F172A',
-    descColor: '#475569',
-    badgeBg: '#A7F3D0',
-    badgeText: '#047857',
-    shadowColor: '#059669',
-  },
-  voice_generator: {
-    cardBg: '#EDE9FE',        // Soft Lavender Periwinkle
-    borderColor: '#C7D2FE',
-    accent: '#7C3AED',
-    titleColor: '#0F172A',
-    descColor: '#475569',
-    badgeBg: '#DDD6FE',
-    badgeText: '#6D28D9',
-    shadowColor: '#7C3AED',
-  },
+  code_generator: UNIFORM_CARD_THEME,
+  image_generator: UNIFORM_CARD_THEME,
+  email_writer: UNIFORM_CARD_THEME,
+  voice_generator: UNIFORM_CARD_THEME,
 };
 
 const DEFAULT_TOOLS_DATA: AIToolCardItem[] = [
@@ -180,8 +155,9 @@ const FONT_FAMILY_MEDIUM = Platform.OS === 'android' ? 'sans-serif-medium' : 'Sy
 const AnimatedToolCard: React.FC<{
   tool: AIToolCardItem;
   theme: CardTheme;
+  cardHeight: number;
   onPress: () => void;
-}> = ({ tool, theme, onPress }) => {
+}> = ({ tool, theme, cardHeight, onPress }) => {
   const scaleAnim = useRef(new Animated.Value(1)).current;
 
   const handlePressIn = () => {
@@ -217,28 +193,32 @@ const AnimatedToolCard: React.FC<{
           },
         ]}
       >
-        {/* CARD MAIN BODY ROW */}
-        <View style={styles.cardMainRow}>
-          {/* LEFT COLUMN: IMAGE + BLACK CURVED BUTTON DIRECTLY UNDERNEATH */}
-          <View style={styles.leftCol}>
-            <View style={styles.thumbnailBox}>
-              <Image
-                source={
-                  tool.iconImage ||
-                  (tool.name.toLowerCase().includes('email') || tool.id.includes('email') || tool.category === 'writing'
-                    ? LOCAL_TOOL_IMAGES['email']
-                    : tool.name.toLowerCase().includes('voice') || tool.id.includes('voice') || tool.category === 'voice'
-                    ? LOCAL_TOOL_IMAGES['voice']
-                    : tool.name.toLowerCase().includes('image') || tool.id.includes('image') || tool.category === 'image'
-                    ? LOCAL_TOOL_IMAGES['image']
-                    : LOCAL_TOOL_IMAGES['code'])
-                }
-                style={styles.thumbnailImage}
-                resizeMode="cover"
-              />
-            </View>
+        {/* CARD MAIN BODY ROW: 3 COMPONENTS ONLY (LEFT IMAGE, RIGHT HEADING + BUTTON) */}
+        <View style={[styles.cardMainRow, { height: cardHeight }]}>
+          {/* 1. LEFT SIDE: FULL-BLEED UNCLIPPED ILLUSTRATION */}
+          <View style={styles.leftImagePane}>
+            <Image
+              source={
+                tool.iconImage ||
+                (tool.name.toLowerCase().includes('email') || tool.id.includes('email') || tool.category === 'writing'
+                  ? LOCAL_TOOL_IMAGES['email']
+                  : tool.name.toLowerCase().includes('voice') || tool.id.includes('voice') || tool.category === 'voice'
+                  ? LOCAL_TOOL_IMAGES['voice']
+                  : tool.name.toLowerCase().includes('image') || tool.id.includes('image') || tool.category === 'image'
+                  ? LOCAL_TOOL_IMAGES['image']
+                  : LOCAL_TOOL_IMAGES['code'])
+              }
+              style={styles.thumbnailImage}
+              resizeMode="contain"
+            />
+          </View>
 
-            {/* BLACK CURVED ACTION BUTTON WITH FULL TEXT VISIBILITY */}
+          {/* 2 & 3. RIGHT SIDE: HEADING + ACTION BUTTON */}
+          <View style={styles.rightContentCol}>
+            <Text style={[styles.toolTitleText, { color: theme.titleColor }]} numberOfLines={2}>
+              {tool.name}
+            </Text>
+
             <TouchableOpacity
               style={styles.blackActionBtn}
               onPress={onPress}
@@ -248,19 +228,6 @@ const AnimatedToolCard: React.FC<{
                 {tool.actionText}
               </Text>
             </TouchableOpacity>
-          </View>
-
-          {/* RIGHT COLUMN: TITLE, META & DESCRIPTION */}
-          <View style={styles.rightContentCol}>
-            <Text style={[styles.toolTitleText, { color: theme.titleColor }]}>
-              {tool.name}
-            </Text>
-            <Text style={[styles.toolSubMetaText, { color: theme.accent }]}>
-              {tool.useCasesCount} use cases • {tool.pricingType}
-            </Text>
-            <Text style={[styles.toolDescText, { color: theme.descColor }]} numberOfLines={3}>
-              {tool.description}
-            </Text>
           </View>
         </View>
       </Pressable>
@@ -274,6 +241,11 @@ export const ToolsScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
   const [toolsData, setToolsData] = useState<AIToolCardItem[]>(DEFAULT_TOOLS_DATA);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [listHeight, setListHeight] = useState(0);
+
+  const cardHeight = listHeight > 0
+    ? Math.max(138, Math.floor((listHeight - 60) / 4))
+    : 144;
 
   const fetchBackendTools = useCallback(async () => {
     try {
@@ -392,13 +364,17 @@ export const ToolsScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
       </View>
 
       {/* MAIN CONTENT AREA */}
-      <ScrollView
-        contentContainerStyle={styles.scrollListContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
-        }
+      <View
+        style={styles.listArea}
+        onLayout={(e) => setListHeight(e.nativeEvent.layout.height)}
       >
+        <ScrollView
+          contentContainerStyle={styles.scrollListContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[COLORS.primary]} />
+          }
+        >
         {loading ? (
           <View style={styles.loadingBox}>
             <ActivityIndicator size="large" color={COLORS.primary} />
@@ -411,28 +387,21 @@ export const ToolsScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
           </View>
         ) : (
           filteredTools.map((tool) => {
-            const theme = CARD_THEMES[tool.id] || {
-              cardBg: '#FFEDD5',
-              borderColor: '#FDBA74',
-              accent: '#EA580C',
-              titleColor: '#0F172A',
-              descColor: '#475569',
-              badgeBg: '#FFD8A8',
-              badgeText: '#C2410C',
-              shadowColor: '#EA580C',
-            };
+            const theme = CARD_THEMES[tool.id] || UNIFORM_CARD_THEME;
 
             return (
               <AnimatedToolCard
                 key={tool.id}
                 tool={tool}
                 theme={theme}
+                cardHeight={cardHeight}
                 onPress={() => handleActionPress(tool)}
               />
             );
           })
         )}
-      </ScrollView>
+        </ScrollView>
+      </View>
     </SafeAreaView>
   );
 };
@@ -440,7 +409,7 @@ export const ToolsScreen: React.FC<{ navigation: any }> = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F1F5F9',
   },
   headerContainer: {
     backgroundColor: '#FFFFFF',
@@ -521,90 +490,78 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY_MEDIUM,
     fontWeight: '800',
   },
+  listArea: {
+    flex: 1,
+  },
   scrollListContent: {
-    padding: 16,
-    paddingBottom: 32,
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 12,
+    flexGrow: 1,
   },
   cardWrapper: {
-    marginBottom: 16,
+    marginBottom: 12,
   },
   toolCard: {
-    borderRadius: 24,
-    padding: 18,
-    borderWidth: 1.5,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    elevation: 3,
+    borderRadius: 20,
+    borderWidth: 1,
+    overflow: 'hidden',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
   },
   cardMainRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'stretch',
   },
-  leftCol: {
-    width: 145,
-    marginRight: 16,
-    alignItems: 'center',
-  },
-  thumbnailBox: {
-    width: 145,
-    height: 94,
-    borderRadius: 16,
+  leftImagePane: {
+    width: 184,
+    height: '100%',
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: 'rgba(0,0,0,0.06)',
   },
   thumbnailImage: {
-    width: '100%',
+    width: 270,
     height: '100%',
+    position: 'absolute',
+    left: 0,
+    top: 0,
   },
   blackActionBtn: {
     backgroundColor: '#0F172A',
-    borderRadius: 20,
-    paddingVertical: 9,
-    paddingHorizontal: 6,
-    width: 145,
+    borderRadius: 18,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    alignSelf: 'flex-start',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 10,
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
+    shadowOpacity: 0.18,
     shadowRadius: 4,
-    elevation: 3,
+    elevation: 2,
   },
   blackActionBtnText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 12,
     fontFamily: FONT_FAMILY_MEDIUM,
     fontWeight: '700',
     textAlign: 'center',
   },
   rightContentCol: {
     flex: 1,
-    justifyContent: 'flex-start',
-    paddingRight: 4,
+    justifyContent: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 12,
   },
   toolTitleText: {
-    fontSize: 18,
+    fontSize: 17.5,
     fontFamily: FONT_FAMILY_MEDIUM,
     fontWeight: '800',
     color: '#0F172A',
-    marginBottom: 4,
+    marginBottom: 12,
     letterSpacing: -0.2,
-  },
-  toolSubMetaText: {
-    fontSize: 11.5,
-    fontFamily: FONT_FAMILY_MEDIUM,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  toolDescText: {
-    fontSize: 12.5,
-    fontFamily: FONT_FAMILY,
-    color: '#475569',
-    lineHeight: 18,
   },
   loadingBox: {
     paddingVertical: 40,

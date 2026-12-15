@@ -11,12 +11,7 @@ import {
   ActivityIndicator,
   Modal,
   Image,
-  Animated,
   AccessibilityInfo,
-  AppState,
-  Keyboard,
-  Easing,
-  LayoutAnimation
 } from 'react-native';
 import {SafeAreaView, useSafeAreaInsets} from 'react-native-safe-area-context';
 import {useFocusEffect} from '@react-navigation/native';
@@ -33,6 +28,89 @@ import {Icon} from '../../components/Icon';
 interface ChatMessage {id: string; sender: 'user' | 'ai'; text: string; model?: string}
 interface Conversation {id: string; title: string; messages: ChatMessage[]; modelId: string; updatedAt: string}
 type Props = {route?: {params?: {initialPrompt?: string}}; navigation: {navigate: (screen: string) => void; goBack: () => void}};
+
+const WEB_WORKSPACE_MODELS: WorkspaceModel[] = [
+  {id: 'gemini', name: 'Gemini', provider: 'Google AI', apiModel: 'gemini', providerModel: 'gemini'},
+  {id: 'groq', name: 'Groq', provider: 'Groq', apiModel: 'groq', providerModel: 'groq'},
+  {id: 'cwa-free', name: 'CrackWithAI', provider: 'CrackWithAI Free', apiModel: 'cwa-free', providerModel: 'cwa-free'},
+  {id: 'cerebras', name: 'Cerebras', provider: 'Cerebras', apiModel: 'cerebras', providerModel: 'cerebras'},
+  {id: 'mistral', name: 'Mistral', provider: 'Mistral', apiModel: 'mistral', providerModel: 'mistral'},
+  {id: 'nvidia', name: 'NVIDIA', provider: 'NVIDIA AI', apiModel: 'nvidia', providerModel: 'nvidia'},
+  {id: 'cohere', name: 'Cohere', provider: 'Cohere', apiModel: 'cohere', providerModel: 'cohere'},
+];
+
+const normalizeWebModels = (apiModels: WorkspaceModel[]): WorkspaceModel[] => {
+  return WEB_WORKSPACE_MODELS.map((webModel) => {
+    const match = apiModels.find((m) => {
+      const id = (m.id || '').toLowerCase();
+      const api = (m.apiModel || '').toLowerCase();
+      const name = (m.name || '').toLowerCase();
+      return (
+        id === webModel.id ||
+        api === webModel.apiModel ||
+        (webModel.id === 'cwa-free' && (id.includes('cwa') || id.includes('crackwithai'))) ||
+        name.includes(webModel.name.toLowerCase())
+      );
+    });
+    return match
+      ? {
+          ...webModel,
+          apiModel: match.apiModel || webModel.apiModel,
+          providerModel: match.providerModel || webModel.providerModel,
+        }
+      : webModel;
+  });
+};
+
+const VectorMicIcon = ({color}: {color: string}) => (
+  <View style={{width: 18, height: 18, alignItems: 'center', justifyContent: 'center'}}>
+    <View style={{width: 7, height: 10, borderRadius: 3.5, borderWidth: 1.7, borderColor: color, marginBottom: -3}} />
+    <View style={{width: 12, height: 6, borderBottomLeftRadius: 6, borderBottomRightRadius: 6, borderWidth: 1.7, borderTopWidth: 0, borderColor: color}} />
+    <View style={{width: 1.7, height: 2.5, backgroundColor: color}} />
+    <View style={{width: 7, height: 1.7, borderRadius: 1, backgroundColor: color}} />
+  </View>
+);
+
+const VectorSendIcon = ({color}: {color: string}) => (
+  <View style={{width: 16, height: 16, alignItems: 'center', justifyContent: 'center'}}>
+    <View style={{width: 7.5, height: 7.5, borderTopWidth: 2, borderLeftWidth: 2, borderColor: color, transform: [{rotate: '45deg'}], marginBottom: -4}} />
+    <View style={{width: 2, height: 10, borderRadius: 1, backgroundColor: color}} />
+  </View>
+);
+
+const VectorChevronDown = ({color}: {color: string}) => (
+  <View style={{width: 10, height: 10, alignItems: 'center', justifyContent: 'center'}}>
+    <View style={{width: 5.5, height: 5.5, borderRightWidth: 1.7, borderBottomWidth: 1.7, borderColor: color, transform: [{rotate: '45deg'}], marginTop: -2}} />
+  </View>
+);
+
+const VectorPlusIcon = ({color, size = 14}: {color: string; size?: number}) => (
+  <View style={{width: size, height: size, alignItems: 'center', justifyContent: 'center'}}>
+    <View style={{position: 'absolute', width: size, height: 2, borderRadius: 1, backgroundColor: color}} />
+    <View style={{position: 'absolute', width: 2, height: size, borderRadius: 1, backgroundColor: color}} />
+  </View>
+);
+
+const VectorCloseIcon = ({color, size = 13}: {color: string; size?: number}) => (
+  <View style={{width: size, height: size, alignItems: 'center', justifyContent: 'center'}}>
+    <View style={{position: 'absolute', width: size, height: 1.8, borderRadius: 1, backgroundColor: color, transform: [{rotate: '45deg'}]}} />
+    <View style={{position: 'absolute', width: size, height: 1.8, borderRadius: 1, backgroundColor: color, transform: [{rotate: '-45deg'}]}} />
+  </View>
+);
+
+const VectorCopyIcon = ({color}: {color: string}) => (
+  <View style={{width: 13, height: 13, position: 'relative'}}>
+    <View style={{position: 'absolute', top: 0, left: 0, width: 8, height: 9, borderRadius: 2, borderWidth: 1.3, borderColor: color}} />
+    <View style={{position: 'absolute', bottom: 0, right: 0, width: 8, height: 9, borderRadius: 2, borderWidth: 1.3, borderColor: color, backgroundColor: '#F8FAFC'}} />
+  </View>
+);
+
+const STARTER_PROMPTS = [
+  {icon: '🚀', label: '7-day AI learning plan', prompt: 'Create a 7-day AI learning roadmap for me.'},
+  {icon: '💡', label: 'Explain ML simply', prompt: 'Explain machine learning simply with a real-world example.'},
+  {icon: '⚡', label: 'JavaScript helper function', prompt: 'Write a clean JavaScript function to handle async retries.'},
+  {icon: '📝', label: 'Summarize into key points', prompt: 'Summarize this key concept into 3 bullet points.'},
+];
 
 const readHistory = (raw: string | null): Conversation[] => {
   try {
@@ -78,15 +156,15 @@ const getModelBrand = (modelId: string = '', provider: string = '', name: string
   if (key.includes('nvidia')) {
     return { badgeColor: '#76B900', icon: require('../../assets/images/models/nvidia.png') };
   }
-  return { badgeColor: '#000000', icon: require('../../assets/images/logo/crackwithai.png') };
+  return { badgeColor: '#6C5CE7', icon: require('../../assets/images/logo/crackwithai.png') };
 };
 
-export const AIScreen = ({route, navigation}: Props) => {
+export const AIScreen = ({route}: Props) => {
   const {user} = useAuth();
   const insets = useSafeAreaInsets();
-  const [models, setModels] = useState<WorkspaceModel[]>([]);
-  const [selectedId, setSelectedId] = useState('');
-  const [modelsLoading, setModelsLoading] = useState(true);
+  const [models, setModels] = useState<WorkspaceModel[]>(WEB_WORKSPACE_MODELS);
+  const [selectedId, setSelectedId] = useState(WEB_WORKSPACE_MODELS[0].id);
+  const [modelsLoading, setModelsLoading] = useState(false);
   const [modelsError, setModelsError] = useState('');
   const [prompt, setPrompt] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -94,6 +172,7 @@ export const AIScreen = ({route, navigation}: Props) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [picker, setPicker] = useState<'model' | 'history' | null>(null);
+  const [inputFocused, setInputFocused] = useState(false);
   const [voice, setVoice] = useState<'idle' | 'starting' | 'listening'>('idle');
   const [voiceError, setVoiceError] = useState('');
   const [reduceMotion, setReduceMotion] = useState(false);
@@ -118,13 +197,13 @@ export const AIScreen = ({route, navigation}: Props) => {
     try {
       const response = await aiApi.getModels(controller.signal);
       if (controller.signal.aborted) return;
-      setModels(response.data);
-      setSelectedId(previous => response.data.some(model => model.id === previous) ? previous : response.data[0]?.id || '');
-      if (!response.data.length) setModelsError('No AI model is configured yet.');
+      const synced = normalizeWebModels(response.data || []);
+      setModels(synced);
+      setSelectedId(previous => synced.some(model => model.id === previous) ? previous : synced[0].id);
     } catch {
       if (!controller.signal.aborted) {
-        setModelsError('Couldn’t load available models.');
-        setModels([]);
+        setModels(WEB_WORKSPACE_MODELS);
+        setSelectedId(previous => WEB_WORKSPACE_MODELS.some(model => model.id === previous) ? previous : WEB_WORKSPACE_MODELS[0].id);
       }
     } finally {
       if (!controller.signal.aborted) setModelsLoading(false);
@@ -141,7 +220,25 @@ export const AIScreen = ({route, navigation}: Props) => {
     mounted.current = true;
     void AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion);
     const listener = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => {mounted.current = false; listener.remove();};
+    const speechSub = speechRecognition.subscribe((event) => {
+      if (!mounted.current) return;
+      if (event.error) {
+        setVoice('idle');
+        setVoiceError(event.error);
+        return;
+      }
+      if (event.text) {
+        setPrompt(event.text);
+      }
+      if (event.final) {
+        setVoice('idle');
+      }
+    });
+    return () => {
+      mounted.current = false;
+      listener.remove();
+      speechSub.remove();
+    };
   }, []);
 
   useEffect(() => {if (route?.params?.initialPrompt) setPrompt(route.params.initialPrompt);}, [route?.params?.initialPrompt]);
@@ -166,6 +263,32 @@ export const AIScreen = ({route, navigation}: Props) => {
     const records = [record, ...historyRef.current.filter(item => item.id !== record.id)].slice(0, 20);
     historyRef.current = records; setConversations(records);
     saveQueue.current = saveQueue.current.then(() => storage.setItem(storageKey, JSON.stringify(records))).catch(() => {});
+  };
+
+  const deleteConversation = (id: string) => {
+    const records = historyRef.current.filter(item => item.id !== id);
+    historyRef.current = records;
+    setConversations(records);
+    saveQueue.current = saveQueue.current.then(() => storage.setItem(storageKey, JSON.stringify(records))).catch(() => {});
+    if (activeId.current === id) {
+      activeId.current = `chat-${Date.now()}`;
+      setMessages([]);
+      setPrompt('');
+    }
+  };
+
+  const toggleVoice = async () => {
+    if (busy) return;
+    if (voice !== 'idle') {
+      speechRecognition.stop();
+      setVoice('idle');
+      return;
+    }
+    setVoiceError('');
+    setVoice('starting');
+    const started = await speechRecognition.start();
+    if (!mounted.current) return;
+    setVoice(started ? 'listening' : 'idle');
   };
 
   const send = async (retry = false) => {
@@ -198,28 +321,47 @@ export const AIScreen = ({route, navigation}: Props) => {
     setPicker(null);
   };
 
+  const useStarterPrompt = (text: string) => {
+    setPrompt(text);
+    input.current?.focus();
+  };
+
   const selectedBrand = selected ? getModelBrand(selected.id, selected.provider, selected.name) : null;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <KeyboardAvoidingView style={{flex: 1}} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        
-        {/* TOP HEADER */}
+
+        {/* MINIMAL TOP NAVIGATION BAR (MATCHING WEB: HAMBURGER MENU ICON) */}
         <View style={styles.header}>
-          <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.backBtn}>
-            <Icon name="chevron-left" size={24} color="#0F172A" />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Toggle history menu"
+            onPress={() => setPicker(picker === 'history' ? null : 'history')}
+            style={[styles.menuIconBtn, picker === 'history' && styles.menuIconBtnActive]}
+          >
+            <View style={styles.hamburgerLines}>
+              <View style={[styles.hamburgerBar, picker === 'history' && styles.hamburgerBarActive]} />
+              <View style={[styles.hamburgerBar, picker === 'history' && styles.hamburgerBarActive]} />
+              <View style={[styles.hamburgerBar, picker === 'history' && styles.hamburgerBarActive]} />
+            </View>
           </Pressable>
 
-          <View style={styles.headerCenter}>
-            <Text style={styles.headerTitleText}>AI Workspace</Text>
-          </View>
-
-          <Pressable accessibilityRole="button" onPress={() => setPicker('history')} disabled={busy} style={styles.historyBlackBtn}>
-            <Text style={styles.historyBlackBtnText}>History</Text>
-          </Pressable>
+          {messages.length > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Start new chat"
+              onPress={newChat}
+              disabled={busy}
+              style={styles.newChatHeaderBtn}
+            >
+              <VectorPlusIcon color="#6C5CE7" size={12} />
+              <Text style={styles.newChatHeaderText}>New Chat</Text>
+            </Pressable>
+          )}
         </View>
 
-        {/* CHAT MESSAGES SCROLLVIEW */}
+        {/* MAIN CHAT STREAM */}
         <ScrollView
           ref={scroll}
           style={{flex: 1}}
@@ -227,41 +369,96 @@ export const AIScreen = ({route, navigation}: Props) => {
           keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => messages.length && scroll.current?.scrollToEnd({animated: !reduceMotion})}
         >
-          {!messages.length ? (
+          {!messages.length && !busy ? (
             <View style={styles.welcome}>
-              <View style={styles.welcomeIconBadge}>
+              <View style={styles.brandIconBox}>
                 {selectedBrand ? (
-                  <Image source={selectedBrand.icon} style={{ width: 44, height: 44 }} resizeMode="contain" />
+                  <Image source={selectedBrand.icon} style={styles.brandIconImg} resizeMode="contain" />
                 ) : (
-                  <Icon name="sparkles" size={36} color="#5653FE" />
+                  <Icon name="sparkles" size={32} color="#6C5CE7" />
                 )}
               </View>
+
               <Text style={styles.welcomeTitle}>How can I help you today?</Text>
               <Text style={styles.welcomeSubtitle}>
-                Connected to {selected ? `${selected.name} (${selected.provider})` : 'AI Assistant'}. Ask any question!
+                Select a model below and start your conversation with {selected ? selected.name : 'AI Assistant'}.
               </Text>
+
+              {/* 2x2 STARTER PROMPT CARDS (MATCHING WEB) */}
+              <View style={styles.starterGrid}>
+                {STARTER_PROMPTS.map((item) => (
+                  <Pressable
+                    key={item.label}
+                    accessibilityRole="button"
+                    onPress={() => useStarterPrompt(item.prompt)}
+                    style={({pressed}) => [styles.promptCard, pressed && styles.promptCardPressed]}
+                  >
+                    <Text style={styles.promptEmoji}>{item.icon}</Text>
+                    <Text style={styles.promptCardText} numberOfLines={2}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
             </View>
           ) : (
-            messages.map(message => (
-              <View key={message.id} style={message.sender === 'user' ? styles.userBubble : styles.aiBubble}>
-                {message.sender === 'ai' && (
-                  <View style={styles.answerHeader}>
-                    <Text style={styles.modelCaption}>{message.model || 'AI Assistant'}</Text>
-                    <Pressable onPress={() => copyToClipboard(message.text, 'AI response')} style={styles.copyBtn}>
-                      <Text style={styles.copyBtnText}>Copy</Text>
-                    </Pressable>
+            <View style={styles.messagesWrapper}>
+              {messages.map(message => (
+                <View
+                  key={message.id}
+                  style={[
+                    styles.messageRow,
+                    message.sender === 'user' ? styles.userRow : styles.assistantRow,
+                  ]}
+                >
+                  {message.sender === 'ai' && (
+                    <View style={styles.aiAvatar}>
+                      {selectedBrand ? (
+                        <Image source={selectedBrand.icon} style={styles.aiAvatarImg} resizeMode="contain" />
+                      ) : (
+                        <Icon name="sparkles" size={16} color="#6C5CE7" />
+                      )}
+                    </View>
+                  )}
+
+                  <View style={message.sender === 'user' ? styles.userBubble : styles.aiBubble}>
+                    {message.sender === 'ai' ? (
+                      <>
+                        <WorkshopMessage text={message.text} />
+                        <View style={styles.bubbleFooter}>
+                          <Pressable
+                            onPress={() => copyToClipboard(message.text, 'AI response')}
+                            style={styles.copyBtn}
+                          >
+                            <VectorCopyIcon color="#64748B" />
+                            <Text style={styles.copyBtnText}>Copy</Text>
+                          </Pressable>
+                        </View>
+                      </>
+                    ) : (
+                      <Text selectable style={styles.userText}>{message.text}</Text>
+                    )}
                   </View>
-                )}
-                {message.sender === 'ai' ? (
-                  <WorkshopMessage text={message.text} />
-                ) : (
-                  <Text selectable style={styles.userText}>{message.text}</Text>
-                )}
-              </View>
-            ))
+                </View>
+              ))}
+
+              {busy && (
+                <View style={[styles.messageRow, styles.assistantRow]}>
+                  <View style={styles.aiAvatar}>
+                    {selectedBrand ? (
+                      <Image source={selectedBrand.icon} style={styles.aiAvatarImg} resizeMode="contain" />
+                    ) : (
+                      <Icon name="sparkles" size={16} color="#6C5CE7" />
+                    )}
+                  </View>
+                  <View style={styles.aiBubble}>
+                    <WorkshopThinking animate={screenActive && !reduceMotion} />
+                  </View>
+                </View>
+              )}
+            </View>
           )}
 
-          {busy && <WorkshopThinking animate={screenActive && !reduceMotion} />}
           {!!error && (
             <View style={styles.errorBox}>
               <Text style={styles.errorText}>{error}</Text>
@@ -270,34 +467,34 @@ export const AIScreen = ({route, navigation}: Props) => {
               </Pressable>
             </View>
           )}
+          {!!voiceError && (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{voiceError}</Text>
+              <Pressable onPress={() => setVoiceError('')}>
+                <Text style={styles.retryText}>Dismiss</Text>
+              </Pressable>
+            </View>
+          )}
+          {!!modelsError && !modelsLoading && (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{modelsError}</Text>
+              <Pressable onPress={() => void loadModels()}>
+                <Text style={styles.retryText}>Reload</Text>
+              </Pressable>
+            </View>
+          )}
         </ScrollView>
 
-        {/* BOTTOM INPUT COMPOSER AREA WITH MODEL SELECTOR ON LEFT */}
-        <View style={styles.composerArea}>
-          <View style={styles.inputCapsuleBar}>
-            {/* MODEL SELECTOR BUTTON INSIDE INPUT BAR (LEFT SIDE) */}
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setPicker('model')}
-              disabled={busy}
-              style={styles.inputModelBtn}
-            >
-              {selectedBrand && (
-                <Image source={selectedBrand.icon} style={styles.inputModelIcon} resizeMode="contain" />
-              )}
-              <Text style={styles.inputModelText} numberOfLines={1}>
-                {selected ? selected.name.split(' ')[0] : 'AI'}
-              </Text>
-              <Icon name="chevron-down" size={12} color="#64748B" />
-            </Pressable>
-
-            <View style={styles.inputDivider} />
-
+        {/* BOTTOM INPUT CARD (MATCHING WEB) */}
+        <View style={styles.inputContainer}>
+          <View style={[styles.inputCard, inputFocused && styles.inputCardFocused]}>
             <TextInput
               ref={input}
               value={prompt}
               onChangeText={setPrompt}
-              placeholder="Ask anything..."
+              onFocus={() => setInputFocused(true)}
+              onBlur={() => setInputFocused(false)}
+              placeholder={`Ask ${selected ? selected.name : 'AI'} anything...`}
               placeholderTextColor="#94A3B8"
               multiline
               maxLength={8000}
@@ -305,98 +502,159 @@ export const AIScreen = ({route, navigation}: Props) => {
               style={styles.textInput}
             />
 
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy || !prompt.trim()}
-              onPress={() => void send()}
-              style={[styles.sendBtn, (!prompt.trim() || busy) && styles.sendBtnDisabled]}
-            >
-              {busy ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
-              ) : (
-                <Icon name="arrow-right" size={18} color="#FFFFFF" />
-              )}
-            </Pressable>
+            <View style={styles.inputControlsRow}>
+              <View style={styles.controlsLeft}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setPicker('model')}
+                  disabled={busy}
+                  style={styles.modelSelectorPill}
+                >
+                  {selectedBrand && (
+                    <Image source={selectedBrand.icon} style={styles.modelPillIcon} resizeMode="contain" />
+                  )}
+                  <Text style={styles.modelPillText} numberOfLines={1}>
+                    {selected ? selected.name : 'Gemini'}
+                  </Text>
+                  <VectorChevronDown color="#475569" />
+                </Pressable>
+              </View>
+
+              <View style={styles.controlsRight}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Voice input"
+                  disabled={busy}
+                  onPress={() => void toggleVoice()}
+                  style={[styles.micBtn, voice !== 'idle' && styles.micBtnActive]}
+                >
+                  <VectorMicIcon color={voice !== 'idle' ? '#EF4444' : '#64748B'} />
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Send message"
+                  disabled={busy || !prompt.trim() || !selected}
+                  onPress={() => void send()}
+                  style={[
+                    styles.sendBtn,
+                    (busy || !prompt.trim() || !selected) && styles.sendBtnDisabled,
+                  ]}
+                >
+                  {busy ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <VectorSendIcon color={!prompt.trim() || !selected ? '#94A3B8' : '#FFFFFF'} />
+                  )}
+                </Pressable>
+              </View>
+            </View>
           </View>
+
+          <Text style={styles.disclaimer}>
+            AI can make mistakes. Verify important information.
+          </Text>
         </View>
       </KeyboardAvoidingView>
 
-      {/* SELECTION / HISTORY MODAL */}
-      <Modal visible={picker !== null} transparent animationType="slide" onRequestClose={() => setPicker(null)}>
-        <View style={styles.overlay}>
+      {/* MODEL SELECTOR MODAL */}
+      <Modal visible={picker === 'model'} transparent animationType="slide" onRequestClose={() => setPicker(null)}>
+        <View style={styles.sheetOverlay}>
           <Pressable style={StyleSheet.absoluteFillObject} onPress={() => setPicker(null)} />
           <View style={[styles.sheet, {paddingBottom: Math.max(insets.bottom, 20)}]}>
             <View style={styles.sheetHandle} />
-
-            {picker === 'model' ? (
-              <>
-                <View style={styles.answerHeader}>
-                  <Text style={styles.sheetTitle}>Select AI Model</Text>
-                  <Pressable onPress={() => setPicker(null)} style={styles.backBtn}>
-                    <Icon name="x" size={18} color="#0F172A" />
+            <View style={styles.sheetHeaderRow}>
+              <View>
+                <Text style={styles.sheetTitle}>Select AI Model</Text>
+                <Text style={styles.sheetSubtitle}>{models.length} models available</Text>
+              </View>
+              <Pressable onPress={() => setPicker(null)} style={styles.closeIconBtn}>
+                <VectorCloseIcon color="#475569" />
+              </Pressable>
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" style={{maxHeight: 400}}>
+              {models.map((modelItem) => {
+                const isSelected = modelItem.id === selectedId;
+                const brand = getModelBrand(modelItem.id, modelItem.provider, modelItem.name);
+                return (
+                  <Pressable
+                    key={modelItem.id}
+                    onPress={() => {
+                      setSelectedId(modelItem.id);
+                      setPicker(null);
+                    }}
+                    style={[styles.modelSheetRow, isSelected && styles.activeModelSheetRow]}
+                  >
+                    <Image source={brand.icon} style={styles.sheetModelIcon} resizeMode="contain" />
+                    <View style={styles.sheetModelTextCol}>
+                      <Text style={styles.sheetModelName}>{modelItem.name}</Text>
+                      <Text style={styles.sheetModelProvider}>{modelItem.provider}</Text>
+                    </View>
+                    {isSelected && <Icon name="check" size={18} color="#6C5CE7" />}
                   </Pressable>
-                </View>
-                <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 380 }}>
-                  {models.map((modelItem) => {
-                    const isSelected = modelItem.id === selectedId;
-                    const brand = getModelBrand(modelItem.id, modelItem.provider, modelItem.name);
-                    return (
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* LEFT SIDEBAR HISTORY DRAWER (MATCHING WEB) */}
+      <Modal visible={picker === 'history'} transparent animationType="fade" onRequestClose={() => setPicker(null)}>
+        <View style={styles.drawerOverlay}>
+          <View style={[styles.drawerPanel, {paddingTop: Math.max(insets.top, 14), paddingBottom: Math.max(insets.bottom, 16)}]}>
+            <View style={styles.drawerHeader}>
+              <Pressable onPress={newChat} style={styles.drawerNewBtn}>
+                <VectorPlusIcon color="#FFFFFF" size={13} />
+                <Text style={styles.drawerNewBtnText}>New Chat</Text>
+              </Pressable>
+              <Pressable onPress={() => setPicker(null)} style={styles.closeIconBtn}>
+                <VectorCloseIcon color="#475569" />
+              </Pressable>
+            </View>
+
+            <ScrollView style={styles.drawerScroll} keyboardShouldPersistTaps="handled">
+              <Text style={styles.drawerSectionTitle}>RECENT CONVERSATIONS</Text>
+              {!conversations.length ? (
+                <Text style={styles.emptyHistoryText}>No recent chats</Text>
+              ) : (
+                conversations.map(conversation => {
+                  const isActive = activeId.current === conversation.id && messages.length > 0;
+                  return (
+                    <View
+                      key={conversation.id}
+                      style={[styles.historyItem, isActive && styles.historyItemActive]}
+                    >
                       <Pressable
-                        key={modelItem.id}
                         onPress={() => {
-                          setSelectedId(modelItem.id);
+                          activeId.current = conversation.id;
+                          setMessages(conversation.messages);
+                          if (conversation.modelId && models.some(m => m.id === conversation.modelId)) {
+                            setSelectedId(conversation.modelId);
+                          }
+                          setPrompt('');
                           setPicker(null);
                         }}
-                        style={[styles.modelSheetRow, isSelected && styles.activeModelSheetRow]}
+                        style={styles.historySelectBtn}
                       >
-                        <Image source={brand.icon} style={styles.sheetModelIcon} resizeMode="contain" />
-                        <View style={styles.sheetModelTextCol}>
-                          <Text style={[styles.sheetModelName, isSelected && { color: brand.badgeColor, fontWeight: '800' }]}>
-                            {modelItem.name}
-                          </Text>
-                          <Text style={styles.sheetModelProvider}>{modelItem.provider}</Text>
-                        </View>
-                        {isSelected && (
-                          <View style={[styles.activeCheckBadge, { backgroundColor: brand.badgeColor }]}>
-                            <Icon name="check" size={12} color="#FFFFFF" />
-                          </View>
-                        )}
+                        <Text numberOfLines={1} style={styles.historyItemTitle}>
+                          {conversation.title}
+                        </Text>
                       </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </>
-            ) : (
-              <>
-                <View style={styles.answerHeader}>
-                  <Text style={styles.sheetTitle}>Recent AI Conversations</Text>
-                  <Pressable onPress={() => setPicker(null)} style={styles.backBtn}>
-                    <Icon name="x" size={18} color="#0F172A" />
-                  </Pressable>
-                </View>
-                <ScrollView keyboardShouldPersistTaps="handled">
-                  <Pressable onPress={newChat} style={styles.sheetRow}>
-                    <Text style={styles.newChatText}>＋ Start New Chat</Text>
-                  </Pressable>
-                  {!conversations.length && <Text style={styles.emptyHistoryText}>Your past chats will appear here.</Text>}
-                  {conversations.map(conversation => (
-                    <Pressable
-                      key={conversation.id}
-                      onPress={() => {
-                        activeId.current = conversation.id;
-                        setMessages(conversation.messages);
-                        setPrompt('');
-                        setPicker(null);
-                      }}
-                      style={styles.sheetRow}
-                    >
-                      <Text numberOfLines={2} style={styles.rowTitle}>{conversation.title}</Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </>
-            )}
+                      <Pressable
+                        accessibilityLabel="Delete conversation"
+                        onPress={() => deleteConversation(conversation.id)}
+                        style={styles.historyDeleteBtn}
+                      >
+                        <VectorCloseIcon color="#94A3B8" size={11} />
+                      </Pressable>
+                    </View>
+                  );
+                })
+              )}
+            </ScrollView>
           </View>
+          <Pressable style={styles.drawerBackdrop} onPress={() => setPicker(null)} />
         </View>
       </Modal>
     </SafeAreaView>
@@ -409,7 +667,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
   },
   header: {
-    height: 60,
+    height: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -418,112 +676,49 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
   },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: '#F8FAFC',
+  menuIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerCenter: {
-    flex: 1,
-    alignItems: 'center',
+  menuIconBtnActive: {
+    backgroundColor: '#F1F5F9',
   },
-  headerTitleText: {
-    fontFamily: FONT_FAMILY,
-    fontSize: 17,
-    fontWeight: '800',
-    color: '#0F172A',
+  hamburgerLines: {
+    width: 18,
+    gap: 4,
   },
-  headerModelSelectorBtn: {
+  hamburgerBar: {
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: '#475569',
+  },
+  hamburgerBarActive: {
+    backgroundColor: '#6C5CE7',
+  },
+  newChatHeaderBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    gap: 8,
-  },
-  headerModelIcon: {
-    width: 20,
-    height: 20,
-    borderRadius: 5,
-  },
-  headerModelNameText: {
-    fontFamily: FONT_FAMILY_MEDIUM,
-    fontSize: 13.5,
-    fontWeight: '800',
-    color: '#0F172A',
-    maxWidth: 150,
-  },
-  historyBlackBtn: {
-    backgroundColor: '#000000',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  historyBlackBtnText: {
-    fontFamily: FONT_FAMILY_MEDIUM,
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  modelBarWrapper: {
-    backgroundColor: '#FFFFFF',
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  modelBarScrollContent: {
-    paddingHorizontal: 16,
-    gap: 10,
-  },
-  modelChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
+    gap: 5,
     paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 16,
-    gap: 8,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#F5F3FF',
+    borderWidth: 1,
+    borderColor: '#E9E5FF',
   },
-  modelChipIcon: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-  },
-  modelChipTextCol: {
-    justifyContent: 'center',
-  },
-  modelChipName: {
+  newChatHeaderText: {
     fontFamily: FONT_FAMILY_MEDIUM,
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
-    color: '#1E293B',
-  },
-  modelChipProvider: {
-    fontFamily: FONT_FAMILY_MEDIUM,
-    fontSize: 9.5,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  activeModelDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginLeft: 2,
+    color: '#6C5CE7',
   },
   content: {
-    padding: 18,
-    gap: 16,
-    paddingBottom: 24,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    paddingBottom: 20,
   },
   emptyContent: {
     flexGrow: 1,
@@ -531,96 +726,168 @@ const styles = StyleSheet.create({
   },
   welcome: {
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 40,
+    paddingVertical: 16,
   },
-  welcomeIconBadge: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: '#EEEDFF',
+  brandIconBox: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
+    marginBottom: 18,
+    shadowColor: '#0F172A',
+    shadowOffset: {width: 0, height: 4},
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  brandIconImg: {
+    width: 34,
+    height: 34,
   },
   welcomeTitle: {
-    fontFamily: FONT_FAMILY,
-    fontSize: 22,
-    fontWeight: '800',
+    fontFamily: FONT_FAMILY_MEDIUM,
+    fontSize: 23,
+    fontWeight: '700',
     color: '#0F172A',
     textAlign: 'center',
+    letterSpacing: -0.3,
+    marginBottom: 8,
   },
   welcomeSubtitle: {
-    fontFamily: FONT_FAMILY_MEDIUM,
-    fontSize: 13.5,
+    fontFamily: FONT_FAMILY,
+    fontSize: 14,
     color: '#64748B',
     textAlign: 'center',
-    paddingHorizontal: 20,
-    lineHeight: 20,
-  },
-  /* USER MESSAGE BUBBLE (MATCHING IMAGE 1) */
-  userBubble: {
-    backgroundColor: '#5653FE',
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    lineHeight: 20,
+    marginBottom: 24,
+  },
+  starterGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 10,
+    width: '100%',
+  },
+  promptCard: {
+    width: '48.3%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 13,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+  },
+  promptCardPressed: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#CBD5E1',
+  },
+  promptEmoji: {
+    fontSize: 16,
+  },
+  promptCardText: {
+    flex: 1,
+    fontFamily: FONT_FAMILY_MEDIUM,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
+    lineHeight: 17,
+  },
+  messagesWrapper: {
+    gap: 18,
+  },
+  messageRow: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: 10,
+  },
+  userRow: {
+    justifyContent: 'flex-end',
+  },
+  assistantRow: {
+    justifyContent: 'flex-start',
+    alignItems: 'flex-start',
+  },
+  aiAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  aiAvatarImg: {
+    width: 20,
+    height: 20,
+  },
+  userBubble: {
+    backgroundColor: '#6C5CE7',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     borderRadius: 20,
-    borderBottomRightRadius: 4,
+    borderBottomRightRadius: 5,
     maxWidth: '82%',
-    alignSelf: 'flex-end',
-    shadowColor: '#5653FE',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-    elevation: 3,
   },
   userText: {
-    fontFamily: FONT_FAMILY_MEDIUM,
+    fontFamily: FONT_FAMILY,
     fontSize: 15,
     lineHeight: 22,
     color: '#FFFFFF',
-    fontWeight: '600',
   },
-  /* AI MESSAGE BUBBLE (MATCHING IMAGE 1) */
   aiBubble: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    flex: 1,
+    maxWidth: '84%',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     borderRadius: 20,
-    borderBottomLeftRadius: 4,
-    maxWidth: '88%',
-    alignSelf: 'flex-start',
-    gap: 8,
+    borderBottomLeftRadius: 5,
   },
-  answerHeader: {
+  bubbleFooter: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
-  },
-  modelCaption: {
-    fontFamily: FONT_FAMILY_MEDIUM,
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#5653FE',
+    marginTop: 8,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: '#EDF2F7',
   },
   copyBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 6,
   },
   copyBtnText: {
+    fontFamily: FONT_FAMILY_MEDIUM,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#64748B',
   },
   errorBox: {
+    marginTop: 12,
     padding: 12,
     borderRadius: 12,
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: '#FCA5A5',
+    borderColor: '#FECDD3',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
   },
   errorText: {
     fontSize: 13,
@@ -629,90 +896,124 @@ const styles = StyleSheet.create({
   },
   retryText: {
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
     color: '#DC2626',
   },
-  /* COMPOSER INPUT AREA (MATCHING IMAGE 1) */
-  composerArea: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 16,
+  inputContainer: {
+    paddingHorizontal: 14,
+    paddingTop: 6,
+    paddingBottom: 10,
     backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
   },
-  inputCapsuleBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
-    borderRadius: 30,
-    paddingLeft: 10,
-    paddingRight: 6,
-    paddingVertical: 5,
-    minHeight: 52,
-  },
-  inputModelBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  inputCard: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 18,
-    gap: 6,
+    borderRadius: 24,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 8,
+    shadowColor: '#0F172A',
+    shadowOffset: {width: 0, height: 4},
+    shadowOpacity: 0.06,
+    shadowRadius: 14,
+    elevation: 3,
   },
-  inputModelIcon: {
-    width: 18,
-    height: 18,
-    borderRadius: 5,
-  },
-  inputModelText: {
-    fontFamily: FONT_FAMILY_MEDIUM,
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: '#0F172A',
-    maxWidth: 90,
-  },
-  inputDivider: {
-    width: 1,
-    height: 20,
-    backgroundColor: '#E2E8F0',
-    marginHorizontal: 8,
+  inputCardFocused: {
+    borderColor: '#6C5CE7',
+    shadowColor: '#6C5CE7',
+    shadowOpacity: 0.12,
   },
   textInput: {
-    flex: 1,
-    fontFamily: FONT_FAMILY_MEDIUM,
-    fontSize: 14.5,
+    fontFamily: FONT_FAMILY,
+    fontSize: 15,
+    lineHeight: 21,
     color: '#0F172A',
-    paddingVertical: 6,
-    maxHeight: 100,
+    minHeight: 40,
+    maxHeight: 110,
+    padding: 0,
+    textAlignVertical: 'top',
+  },
+  inputControlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  controlsLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: 8,
+  },
+  controlsRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  modelSelectorPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+    maxWidth: 210,
+  },
+  modelPillIcon: {
+    width: 18,
+    height: 18,
+    borderRadius: 4,
+  },
+  modelPillText: {
+    fontFamily: FONT_FAMILY_MEDIUM,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#1E293B',
+    flexShrink: 1,
+  },
+  micBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  micBtnActive: {
+    backgroundColor: '#FEE2E2',
   },
   sendBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: '#5653FE',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#6C5CE7',
     alignItems: 'center',
     justifyContent: 'center',
   },
   sendBtnDisabled: {
-    backgroundColor: '#CBD5E1',
+    backgroundColor: '#E2E8F0',
   },
-  overlay: {
+  disclaimer: {
+    marginTop: 6,
+    fontSize: 11,
+    color: '#94A3B8',
+    textAlign: 'center',
+  },
+  sheetOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.4)',
+    backgroundColor: 'rgba(15, 23, 42, 0.35)',
     justifyContent: 'flex-end',
   },
   sheet: {
-    maxHeight: '70%',
+    maxHeight: '72%',
     backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: 22,
-    paddingTop: 12,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 18,
+    paddingTop: 10,
   },
   sheetHandle: {
     width: 36,
@@ -720,57 +1021,52 @@ const styles = StyleSheet.create({
     borderRadius: 2,
     backgroundColor: '#CBD5E1',
     alignSelf: 'center',
-    marginBottom: 14,
+    marginBottom: 12,
   },
-  sheetTitle: {
-    fontFamily: FONT_FAMILY,
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  sheetRow: {
-    paddingVertical: 14,
+  sheetHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 12,
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
+    marginBottom: 10,
   },
-  newChatText: {
+  sheetTitle: {
     fontFamily: FONT_FAMILY_MEDIUM,
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#5653FE',
-  },
-  emptyHistoryText: {
-    fontFamily: FONT_FAMILY_MEDIUM,
-    fontSize: 13,
-    color: '#94A3B8',
-    paddingVertical: 20,
-    textAlign: 'center',
-  },
-  rowTitle: {
-    fontFamily: FONT_FAMILY_MEDIUM,
-    fontSize: 14.5,
+    fontSize: 16,
+    fontWeight: '700',
     color: '#0F172A',
+  },
+  sheetSubtitle: {
+    fontSize: 12,
+    color: '#94A3B8',
+    marginTop: 2,
+  },
+  closeIconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   modelSheetRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#F1F5F9',
-    marginBottom: 8,
-    backgroundColor: '#F8FAFC',
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    marginBottom: 4,
     gap: 12,
   },
   activeModelSheetRow: {
-    borderColor: '#5653FE',
-    backgroundColor: '#EEEDFF',
+    backgroundColor: '#F1F5F9',
   },
   sheetModelIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 8,
+    width: 24,
+    height: 24,
+    borderRadius: 6,
   },
   sheetModelTextCol: {
     flex: 1,
@@ -778,20 +1074,101 @@ const styles = StyleSheet.create({
   sheetModelName: {
     fontFamily: FONT_FAMILY_MEDIUM,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: '600',
     color: '#0F172A',
   },
   sheetModelProvider: {
-    fontFamily: FONT_FAMILY_MEDIUM,
-    fontSize: 11,
-    fontWeight: '600',
+    fontSize: 11.5,
     color: '#64748B',
   },
-  activeCheckBadge: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+  drawerOverlay: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: 'rgba(15, 23, 42, 0.35)',
+  },
+  drawerPanel: {
+    width: 280,
+    backgroundColor: '#FFFFFF',
+    borderRightWidth: 1,
+    borderRightColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOffset: {width: 4, height: 0},
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  drawerBackdrop: {
+    flex: 1,
+  },
+  drawerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  drawerNewBtn: {
+    flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#6C5CE7',
+  },
+  drawerNewBtnText: {
+    fontFamily: FONT_FAMILY_MEDIUM,
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  drawerScroll: {
+    flex: 1,
+    paddingHorizontal: 12,
+    paddingTop: 14,
+  },
+  drawerSectionTitle: {
+    paddingHorizontal: 8,
+    paddingBottom: 8,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+    color: '#94A3B8',
+  },
+  emptyHistoryText: {
+    fontSize: 13,
+    color: '#94A3B8',
+    paddingVertical: 16,
+    textAlign: 'center',
+  },
+  historyItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 10,
+    marginBottom: 4,
+  },
+  historyItemActive: {
+    backgroundColor: '#F1F5F9',
+  },
+  historySelectBtn: {
+    flex: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+  },
+  historyItemTitle: {
+    fontFamily: FONT_FAMILY_MEDIUM,
+    fontSize: 13.5,
+    fontWeight: '500',
+    color: '#334155',
+  },
+  historyDeleteBtn: {
+    width: 30,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 4,
   },
 });
