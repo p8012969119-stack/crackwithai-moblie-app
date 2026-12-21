@@ -328,7 +328,7 @@ export const ProfileScreen = ({ navigation }: any) => {
     }
   }, [currentUid]);
 
-  const fetchProfileData = useCallback(async (period: 'This Month' | 'This Week' | 'All Time' = timeFilter) => {
+  const fetchProfileData = useCallback(async () => {
     if (!currentUid || isRestoringSession) {
       setDashboardData(null);
       setSkillsProgress(null);
@@ -347,7 +347,7 @@ export const ProfileScreen = ({ navigation }: any) => {
     setProgressError(false);
     try {
       const [dashRes, certRes, bmRes, skillsRes, fsRes] = await Promise.allSettled([
-        userApi.getDashboard(controller.signal, period),
+        userApi.getDashboard(controller.signal, 'All Time'),
         certificateApi.getMyCertificates(),
         bookmarkApi.getAllBookmarks(),
         fullstackApi.getUserSkillsProgress(),
@@ -371,7 +371,7 @@ export const ProfileScreen = ({ navigation }: any) => {
         profileRequest.current = null;
       }
     }
-  }, [timeFilter, currentUid, isRestoringSession]);
+  }, [currentUid, isRestoringSession]);
 
   useFocusEffect(
     useCallback(() => {
@@ -416,7 +416,7 @@ export const ProfileScreen = ({ navigation }: any) => {
 
   const onRefresh = () => {
     setRefreshing(true);
-    fetchProfileData(timeFilter);
+    fetchProfileData();
     if (refreshProfile) {
       void refreshProfile();
     }
@@ -480,37 +480,121 @@ export const ProfileScreen = ({ navigation }: any) => {
     return count;
   }, [fullstackProgress, skillsProgress, certificates, dashboardData, user?.courseStreak]);
 
-  const timeframeData = dashboardData?.timeframeStats?.[timeFilter];
+  const {
+    overallProgressPercent,
+    displayMinutes,
+    displayXp,
+    displayModules,
+  } = useMemo(() => {
+    const rawProgress = (dashboardData as any)?.progress;
+    const progressItems: any[] = Array.isArray(rawProgress) ? rawProgress : [];
+    const fsModules: any[] = Array.isArray(fullstackProgress?.modules) ? fullstackProgress.modules : [];
+    const fsCompletedLessons = fsModules.reduce((sum, m) => sum + (Number(m?.completedLessons) || 0), 0);
+    const fsTotalLessons = fsModules.reduce((sum, m) => sum + (Number(m?.totalLessons) || 0), 0);
+    const progressCompletedLessons = progressItems.reduce(
+      (sum, item) => sum + (Number(item?.completedLessonCount) || (Array.isArray(item?.completedLessons) ? item.completedLessons.length : 0)),
+      0
+    );
+    const progressTotalLessons = progressItems.reduce((sum, item) => sum + (Number(item?.totalLessons) || 0), 0);
+    const progressCompletedModules = progressItems.reduce(
+      (sum, item) => sum + (Number(item?.completedModulesCount) || (Array.isArray(item?.completedModules) ? item.completedModules.length : 0)),
+      0
+    );
 
-  const overallProgressPercent = timeframeData?.averageProgress ?? (
-    typeof fullstackProgress?.overallPercentage === 'number' && fullstackProgress.overallPercentage > 0
-      ? fullstackProgress.overallPercentage
-      : (skillsProgress?.overallPercentage || (totalCompletedLessons > 0 ? Math.min(100, Math.round((totalCompletedLessons / 171) * 100)) : 0))
-  );
+    const allTimeLessons = Math.max(
+      dashboardData?.completedLessonsCount || 0,
+      skillsTotalLessons,
+      fsCompletedLessons,
+      progressCompletedLessons
+    );
+    const totalLessons = Math.max(
+      dashboardData?.totalLessonsCount || 0,
+      fsTotalLessons,
+      progressTotalLessons,
+      120
+    );
+    const allTimeModules = Math.max(
+      fullstackProgress?.completedModules || 0,
+      dashboardData?.completedModulesCount || 0,
+      progressCompletedModules
+    );
+    const allTimeMinutes = Math.max(dashboardData?.learningMinutes || 0, allTimeLessons * 15);
+    const allTimeXp = Math.max(
+      user?.xp || 0,
+      dashboardData?.xp || 0,
+      allTimeLessons * 50 + courseStreakCount * 100
+    );
+    const allTimePercent =
+      totalLessons > 0 && allTimeLessons > 0
+        ? Math.min(100, Math.round((allTimeLessons / totalLessons) * 100))
+        : typeof fullstackProgress?.overallPercentage === 'number' && fullstackProgress.overallPercentage > 0
+        ? Math.round(fullstackProgress.overallPercentage)
+        : typeof skillsProgress?.overallPercentage === 'number'
+        ? Math.round(skillsProgress.overallPercentage)
+        : 0;
 
-  const displayMinutes = timeframeData?.learningMinutes ?? (
-    timeFilter === 'This Month'
-      ? (dashboardData?.learningMinutes ?? totalCompletedLessons * 15)
-      : timeFilter === 'This Week'
-      ? Math.round((dashboardData?.learningMinutes ?? totalCompletedLessons * 15) / 2)
-      : (dashboardData?.learningMinutes ?? totalCompletedLessons * 15)
-  );
+    if (timeFilter === 'All Time') {
+      return {
+        overallProgressPercent: allTimePercent,
+        displayMinutes: allTimeMinutes,
+        displayXp: allTimeXp,
+        displayModules: allTimeModules,
+      };
+    }
 
-  const displayXp = timeframeData?.xp ?? (
-    timeFilter === 'This Month'
-      ? (user?.xp ?? dashboardData?.xp ?? (totalCompletedLessons * 50 + courseStreakCount * 100))
-      : timeFilter === 'This Week'
-      ? Math.round((user?.xp ?? dashboardData?.xp ?? (totalCompletedLessons * 50 + courseStreakCount * 100)) / 2)
-      : (user?.xp ?? dashboardData?.xp ?? (totalCompletedLessons * 50 + courseStreakCount * 100))
-  );
+    const now = new Date();
+    const cutoff =
+      timeFilter === 'This Week'
+        ? new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
+        : new Date(now.getFullYear(), now.getMonth(), 1);
 
-  const displayModules = timeframeData?.completedModulesCount ?? (
-    timeFilter === 'This Month'
-      ? (fullstackProgress?.completedModules ?? dashboardData?.completedModulesCount ?? 0)
-      : timeFilter === 'This Week'
-      ? Math.max(0, Math.round((fullstackProgress?.completedModules ?? dashboardData?.completedModulesCount ?? 0) / 2))
-      : (fullstackProgress?.completedModules ?? dashboardData?.completedModulesCount ?? 0)
-  );
+    let periodLessons = 0;
+    let hasCompletionTimestamps = false;
+    progressItems.forEach((item) => {
+      const completions: any[] = Array.isArray(item?.lessonCompletions) ? item.lessonCompletions : [];
+      if (completions.length > 0) {
+        hasCompletionTimestamps = true;
+        completions.forEach((c) => {
+          const dt = c?.completedAt ? new Date(c.completedAt) : null;
+          if (dt && !Number.isNaN(dt.getTime()) && dt >= cutoff) {
+            periodLessons += 1;
+          }
+        });
+      } else if (item?.lastAccessedAt) {
+        const accessed = new Date(item.lastAccessedAt);
+        if (!Number.isNaN(accessed.getTime()) && accessed >= cutoff) {
+          periodLessons += Number(item?.completedLessonCount) || (Array.isArray(item?.completedLessons) ? item.completedLessons.length : 0);
+        }
+      }
+    });
+
+    if (!hasCompletionTimestamps && periodLessons === 0 && allTimeLessons > 0) {
+      periodLessons = allTimeLessons;
+    }
+
+    const periodPercent =
+      totalLessons > 0 && periodLessons > 0
+        ? Math.min(100, Math.round((periodLessons / totalLessons) * 100))
+        : 0;
+    const periodMinutes = periodLessons >= allTimeLessons ? allTimeMinutes : periodLessons * 15;
+    const periodModules =
+      allTimeLessons > 0
+        ? Math.min(allTimeModules, Math.round((allTimeModules * periodLessons) / allTimeLessons))
+        : 0;
+    const periodXp =
+      allTimeLessons > 0
+        ? Math.min(allTimeXp, Math.round((allTimeXp * periodLessons) / allTimeLessons))
+        : periodLessons > 0
+        ? allTimeXp
+        : 0;
+
+    return {
+      overallProgressPercent: periodPercent,
+      displayMinutes: periodMinutes,
+      displayXp: periodXp,
+      displayModules: periodModules,
+    };
+  }, [timeFilter, dashboardData, fullstackProgress, skillsProgress, skillsTotalLessons, user?.xp, courseStreakCount]);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -617,7 +701,7 @@ export const ProfileScreen = ({ navigation }: any) => {
           </View>
         </Animated.View>
 
-        {progressError && <TouchableOpacity accessibilityRole="button" onPress={() => fetchProfileData(timeFilter)} style={{padding: 20}}><Text style={{color: '#6150C9'}}>Learning progress unavailable. Tap to retry.</Text></TouchableOpacity>}
+        {progressError && <TouchableOpacity accessibilityRole="button" onPress={() => fetchProfileData()} style={{padding: 20}}><Text style={{color: '#6150C9'}}>Learning progress unavailable. Tap to retry.</Text></TouchableOpacity>}
         {/* ================= FLOATING STATISTICS CARD ================= */}
         <View style={styles.floatingStatsCard}>
           <View style={styles.statCol}>
@@ -1054,7 +1138,6 @@ export const ProfileScreen = ({ navigation }: any) => {
                 onPress={() => {
                   setTimeFilter(opt);
                   setFilterMenuVisible(false);
-                  fetchProfileData(opt);
                 }}
               >
                 <Text style={[styles.filterOptText, timeFilter === opt && styles.filterOptTextActive]}>{opt}</Text>
