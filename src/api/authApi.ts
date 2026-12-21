@@ -6,8 +6,11 @@ export const authApi = {
   login: async (credentials: { email: string; password: string }): Promise<ApiResponse<AuthResponseData>> => {
     // Ensure fastest reachable network host is probed
     await probeFastestApiUrl().catch(() => {});
-    const response = await apiClient.post<ApiResponse<AuthResponseData>>('/auth/login', credentials, {
-      timeout: 15000,
+    const response = await apiClient.post<ApiResponse<AuthResponseData>>('/auth/login', {
+      ...credentials,
+      email: credentials.email.trim().toLowerCase(),
+    }, {
+      timeout: 45000,
     });
     return response.data;
   },
