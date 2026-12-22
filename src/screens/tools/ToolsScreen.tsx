@@ -67,10 +67,46 @@ const UNIFORM_CARD_THEME: CardTheme = {
 };
 
 const CARD_THEMES: Record<string, CardTheme> = {
-  code_generator: UNIFORM_CARD_THEME,
-  image_generator: UNIFORM_CARD_THEME,
-  email_writer: UNIFORM_CARD_THEME,
-  voice_generator: UNIFORM_CARD_THEME,
+  code_generator: {
+    cardBg: '#C084FC',
+    borderColor: '#C084FC',
+    accent: '#0F172A',
+    titleColor: '#0F172A',
+    descColor: '#334155',
+    badgeBg: 'rgba(15, 23, 42, 0.78)',
+    badgeText: '#FFFFFF',
+    shadowColor: '#0F172A',
+  },
+  image_generator: {
+    cardBg: '#F472B6',
+    borderColor: '#F472B6',
+    accent: '#0F172A',
+    titleColor: '#0F172A',
+    descColor: '#334155',
+    badgeBg: 'rgba(15, 23, 42, 0.78)',
+    badgeText: '#FFFFFF',
+    shadowColor: '#0F172A',
+  },
+  email_writer: {
+    cardBg: '#FBBF24',
+    borderColor: '#FBBF24',
+    accent: '#0F172A',
+    titleColor: '#0F172A',
+    descColor: '#334155',
+    badgeBg: 'rgba(15, 23, 42, 0.78)',
+    badgeText: '#FFFFFF',
+    shadowColor: '#0F172A',
+  },
+  voice_generator: {
+    cardBg: '#2DD4BF',
+    borderColor: '#2DD4BF',
+    accent: '#0F172A',
+    titleColor: '#0F172A',
+    descColor: '#334155',
+    badgeBg: 'rgba(15, 23, 42, 0.78)',
+    badgeText: '#FFFFFF',
+    shadowColor: '#0F172A',
+  },
 };
 
 const DEFAULT_TOOLS_DATA: AIToolCardItem[] = [
@@ -78,13 +114,13 @@ const DEFAULT_TOOLS_DATA: AIToolCardItem[] = [
     id: 'code_generator',
     name: 'AI Code Generator',
     category: 'coding',
-    categoryLabel: 'DEVELOPMENT',
+    categoryLabel: 'AI CODING',
     isFeatured: true,
-    description: 'Generate clean React Native components, fix bugs, and refactor functions in seconds.',
+    description: 'Generate, refactor & debug code in seconds.',
     useCasesCount: 8,
     pricingType: 'free',
     progressPercentage: 90,
-    actionText: 'Open Code Studio',
+    actionText: 'Try Tool ↗',
     actionToolMode: 'code',
     iconImage: LOCAL_TOOL_IMAGES['code'],
     iconEmoji: '💻',
@@ -94,13 +130,13 @@ const DEFAULT_TOOLS_DATA: AIToolCardItem[] = [
     id: 'image_generator',
     name: 'AI Image Generator',
     category: 'image',
-    categoryLabel: 'IMAGE ART',
+    categoryLabel: 'AI ART',
     isFeatured: true,
-    description: 'Generate high-resolution social media graphics, UI assets, and creative visual artwork.',
+    description: 'Create photorealistic AI graphics & art.',
     useCasesCount: 8,
     pricingType: 'freemium',
     progressPercentage: 85,
-    actionText: 'Open Image Studio',
+    actionText: 'Try Tool ↗',
     actionToolMode: 'image',
     iconImage: LOCAL_TOOL_IMAGES['image'],
     iconEmoji: '🎨',
@@ -110,13 +146,13 @@ const DEFAULT_TOOLS_DATA: AIToolCardItem[] = [
     id: 'email_writer',
     name: 'AI Email Writer',
     category: 'writing',
-    categoryLabel: 'EMAIL WRITING',
+    categoryLabel: 'AI WRITING',
     isFeatured: true,
-    description: 'Draft professional outreach emails, sales proposals, and newsletter copy instantly.',
+    description: 'Draft professional emails & replies effortlessly.',
     useCasesCount: 8,
     pricingType: 'free',
     progressPercentage: 75,
-    actionText: 'Open Writer',
+    actionText: 'Try Tool ↗',
     actionToolMode: 'email',
     iconImage: LOCAL_TOOL_IMAGES['email'],
     iconEmoji: '✉️',
@@ -126,13 +162,13 @@ const DEFAULT_TOOLS_DATA: AIToolCardItem[] = [
     id: 'voice_generator',
     name: 'AI Voice Generator',
     category: 'voice',
-    categoryLabel: 'VOICE OVER',
+    categoryLabel: 'AI VOICE',
     isFeatured: true,
-    description: 'Convert script text into realistic, natural-sounding voiceover audio tracks.',
+    description: 'Convert text scripts into natural AI voice audio.',
     useCasesCount: 8,
     pricingType: 'freemium',
     progressPercentage: 80,
-    actionText: 'Open Voice Studio',
+    actionText: 'Try Tool ↗',
     actionToolMode: 'voice',
     iconImage: LOCAL_TOOL_IMAGES['voice'],
     iconEmoji: '🎙️',
@@ -184,50 +220,44 @@ const AnimatedToolCard: React.FC<{
         onPress={onPress}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
-        style={({ pressed }) => [
-          styles.toolCard,
+        style={[
+          styles.toolPastelCard,
           {
             backgroundColor: theme.cardBg,
-            borderColor: theme.borderColor,
             shadowColor: theme.shadowColor,
           },
         ]}
       >
-        {/* CARD MAIN BODY ROW: 3 COMPONENTS ONLY (LEFT IMAGE, RIGHT HEADING + BUTTON) */}
-        <View style={[styles.cardMainRow, { height: cardHeight }]}>
-          {/* 1. LEFT SIDE: FULL-BLEED UNCLIPPED ILLUSTRATION */}
-          <View style={styles.leftImagePane}>
-            <Image
-              source={
-                tool.iconImage ||
-                (tool.name.toLowerCase().includes('email') || tool.id.includes('email') || tool.category === 'writing'
-                  ? LOCAL_TOOL_IMAGES['email']
-                  : tool.name.toLowerCase().includes('voice') || tool.id.includes('voice') || tool.category === 'voice'
-                  ? LOCAL_TOOL_IMAGES['voice']
-                  : tool.name.toLowerCase().includes('image') || tool.id.includes('image') || tool.category === 'image'
-                  ? LOCAL_TOOL_IMAGES['image']
-                  : LOCAL_TOOL_IMAGES['code'])
-              }
-              style={styles.thumbnailImage}
-              resizeMode="contain"
-            />
+        <View style={styles.toolCardImageContainer}>
+          <Image
+            source={
+              tool.iconImage ||
+              (tool.name.toLowerCase().includes('email') || tool.id.includes('email') || tool.category === 'writing'
+                ? LOCAL_TOOL_IMAGES['email']
+                : tool.name.toLowerCase().includes('voice') || tool.id.includes('voice') || tool.category === 'voice'
+                ? LOCAL_TOOL_IMAGES['voice']
+                : tool.name.toLowerCase().includes('image') || tool.id.includes('image') || tool.category === 'image'
+                ? LOCAL_TOOL_IMAGES['image']
+                : LOCAL_TOOL_IMAGES['code'])
+            }
+            style={styles.toolCardCoverImage}
+            resizeMode="contain"
+          />
+          <View style={[styles.toolCardBadge, { backgroundColor: theme.badgeBg }]}>
+            <Text style={[styles.toolCardBadgeText, { color: theme.badgeText }]}>{tool.categoryLabel}</Text>
           </View>
+        </View>
 
-          {/* 2 & 3. RIGHT SIDE: HEADING + ACTION BUTTON */}
-          <View style={styles.rightContentCol}>
-            <Text style={[styles.toolTitleText, { color: theme.titleColor }]} numberOfLines={2}>
-              {tool.name}
-            </Text>
+        <View style={styles.toolCardBodyContent}>
+          <Text style={[styles.pastelCardTitle, { color: theme.titleColor }]} numberOfLines={1}>
+            {tool.name}
+          </Text>
+          <Text style={[styles.pastelCardSubtitle, { color: theme.descColor }]} numberOfLines={2}>
+            {tool.description}
+          </Text>
 
-            <TouchableOpacity
-              style={styles.blackActionBtn}
-              onPress={onPress}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.blackActionBtnText} numberOfLines={1}>
-                {tool.actionText}
-              </Text>
-            </TouchableOpacity>
+          <View style={styles.darkPillButton}>
+            <Text style={styles.darkPillButtonText}>{tool.actionText}</Text>
           </View>
         </View>
       </Pressable>
@@ -494,74 +524,94 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollListContent: {
-    paddingHorizontal: 12,
-    paddingTop: 12,
-    paddingBottom: 12,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 24,
     flexGrow: 1,
   },
   cardWrapper: {
-    marginBottom: 12,
+    marginBottom: 14,
   },
-  toolCard: {
-    borderRadius: 20,
-    borderWidth: 1,
-    overflow: 'hidden',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 2,
+  toolPastelCard: {
+    width: '100%',
+    minHeight: 255,
+    borderRadius: 22,
+    padding: 12,
+    justifyContent: 'space-between',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    elevation: 5,
   },
-  cardMainRow: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-  },
-  leftImagePane: {
-    width: 184,
-    height: '100%',
+  toolCardImageContainer: {
+    width: '100%',
+    height: 128,
+    borderRadius: 16,
     overflow: 'hidden',
     backgroundColor: '#FFFFFF',
+    position: 'relative',
+    marginBottom: 10,
   },
-  thumbnailImage: {
-    width: 270,
+  toolCardCoverImage: {
+    width: '100%',
     height: '100%',
+  },
+  toolCardBadge: {
     position: 'absolute',
-    left: 0,
-    top: 0,
+    top: 8,
+    left: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
   },
-  blackActionBtn: {
-    backgroundColor: '#0F172A',
-    borderRadius: 18,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    alignSelf: 'flex-start',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.18,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  blackActionBtnText: {
+  toolCardBadgeText: {
     color: '#FFFFFF',
-    fontSize: 12,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.5,
     fontFamily: FONT_FAMILY_MEDIUM,
-    fontWeight: '700',
-    textAlign: 'center',
   },
-  rightContentCol: {
+  toolCardBodyContent: {
     flex: 1,
-    justifyContent: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 12,
+    justifyContent: 'space-between',
   },
-  toolTitleText: {
-    fontSize: 17.5,
-    fontFamily: FONT_FAMILY_MEDIUM,
+  pastelCardTitle: {
+    fontSize: 16,
     fontWeight: '800',
     color: '#0F172A',
-    marginBottom: 12,
-    letterSpacing: -0.2,
+    letterSpacing: -0.3,
+    marginBottom: 4,
+    lineHeight: 20,
+    fontFamily: FONT_FAMILY_MEDIUM,
+  },
+  pastelCardSubtitle: {
+    fontSize: 12,
+    fontWeight: '400',
+    color: '#334155',
+    lineHeight: 16,
+    marginBottom: 10,
+    fontFamily: FONT_FAMILY,
+  },
+  darkPillButton: {
+    backgroundColor: '#0F172A',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 16,
+    alignSelf: 'flex-start',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
+    shadowRadius: 5,
+    elevation: 3,
+  },
+  darkPillButtonText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '700',
+    letterSpacing: -0.1,
+    fontFamily: FONT_FAMILY_MEDIUM,
   },
   loadingBox: {
     paddingVertical: 40,
