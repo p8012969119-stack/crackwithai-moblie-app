@@ -531,10 +531,13 @@ const styles = StyleSheet.create({
   },
   cardWrapper: {
     marginBottom: 14,
+    width: '88%',
+    maxWidth: 310,
+    alignSelf: 'center',
   },
   toolPastelCard: {
     width: '100%',
-    minHeight: 255,
+    minHeight: 245,
     borderRadius: 22,
     padding: 12,
     justifyContent: 'space-between',
