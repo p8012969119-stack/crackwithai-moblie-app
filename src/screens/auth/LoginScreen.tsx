@@ -27,6 +27,7 @@ export const LoginScreen = ({navigation}: {navigation: {navigate: (route: string
   const [passwordFocused, setPasswordFocused] = useState(false);
   const [legalVisible, setLegalVisible] = useState(false);
   const [legalTab, setLegalTab] = useState<LegalTab>('terms');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const mascot = useRef<LoginMascotHandle>(null);
   const emailSeat = useRef<View>(null);
   const submitLock = useRef(false);
@@ -58,6 +59,7 @@ export const LoginScreen = ({navigation}: {navigation: {navigate: (route: string
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password.trim()) {setErrorMessage('Please enter both email address and password.'); return;}
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {setErrorMessage('Please enter a valid email address.'); return;}
+    if (!acceptedTerms) {setErrorMessage('Please accept the Terms & Conditions and Privacy Policy to continue.'); return;}
     submitLock.current = true; setSubmitting(true); Keyboard.dismiss();
     try {
       await login(trimmedEmail, password, celebrate);
@@ -113,21 +115,34 @@ export const LoginScreen = ({navigation}: {navigation: {navigate: (route: string
             </View>
           </View>
           <TouchableOpacity accessibilityRole="button" disabled={busy} style={s.forgot} onPress={() => navigation.navigate('ForgotPassword')}><Text style={s.link}>Forgot password?</Text></TouchableOpacity>
+          <View style={s.termsRow}>
+            <TouchableOpacity
+              accessibilityRole="checkbox"
+              accessibilityState={{checked: acceptedTerms}}
+              accessibilityLabel="Agree to Terms and Conditions and Privacy Policy"
+              disabled={busy}
+              onPress={() => {clearError(); setAcceptedTerms(v => !v);}}
+              style={[s.checkbox, acceptedTerms && s.checkboxChecked]}
+              hitSlop={{top: 8, bottom: 8, left: 8, right: 8}}
+            >
+              {acceptedTerms && <Text style={s.checkmark}>✓</Text>}
+            </TouchableOpacity>
+            <View style={s.legalInline}>
+              <Text style={s.legalText} onPress={() => {if (!busy) {clearError(); setAcceptedTerms(v => !v);}}}>I agree to the </Text>
+              <TouchableOpacity accessibilityRole="link" disabled={busy} onPress={() => {setLegalTab('terms'); setLegalVisible(true);}}>
+                <Text style={s.legalLink}>Terms & Conditions</Text>
+              </TouchableOpacity>
+              <Text style={s.legalText}> and </Text>
+              <TouchableOpacity accessibilityRole="link" disabled={busy} onPress={() => {setLegalTab('privacy'); setLegalVisible(true);}}>
+                <Text style={s.legalLink}>Privacy Policy</Text>
+              </TouchableOpacity>
+              <Text style={s.legalText}>.</Text>
+            </View>
+          </View>
           {!!errorMessage && <View accessibilityLiveRegion="polite" style={s.error}><Text style={s.errorText}>{errorMessage}</Text></View>}
           <Button title={busy ? 'Signing in…' : 'Sign In'} onPress={handleLogin} loading={busy} disabled={busy} size="large" style={s.submit} />
         </View>
         <View style={s.footer}><Text style={s.footerText}>New to CrackWithAI?</Text><TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => navigation.navigate('Register')} style={s.register}><Text style={s.link}>Create Account</Text></TouchableOpacity></View>
-        <View style={s.legalWrap}>
-          <Text style={s.legalText}>By signing in, you agree to our </Text>
-          <TouchableOpacity accessibilityRole="link" disabled={busy} onPress={() => {setLegalTab('terms'); setLegalVisible(true);}}>
-            <Text style={s.legalLink}>Terms & Conditions</Text>
-          </TouchableOpacity>
-          <Text style={s.legalText}> and </Text>
-          <TouchableOpacity accessibilityRole="link" disabled={busy} onPress={() => {setLegalTab('privacy'); setLegalVisible(true);}}>
-            <Text style={s.legalLink}>Privacy Policy</Text>
-          </TouchableOpacity>
-          <Text style={s.legalText}>.</Text>
-        </View>
       </ScrollView>
     </KeyboardAvoidingView>
     <LegalPolicyModal visible={legalVisible} initialTab={legalTab} onClose={() => setLegalVisible(false)} />
@@ -153,7 +168,11 @@ const s = StyleSheet.create({
   error: {backgroundColor: '#FFF0ED', padding: 12, borderRadius: 12, marginBottom: 12}, errorText: {fontSize: 13, lineHeight: 19, color: '#9C4E50', fontFamily: SANS_FONT},
   submit: {backgroundColor: '#7655B8', borderRadius: 18, height: 54, shadowColor: '#8A65B8', shadowOpacity: .18, shadowOffset: {width: 0, height: 5}, shadowRadius: 12},
   footer: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', marginTop: 15, gap: 6}, footerText: {fontSize: 13, color: '#93849F', fontFamily: SANS_FONT}, register: {minHeight: 44, justifyContent: 'center'},
-  legalWrap: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', marginTop: 8, paddingHorizontal: 12},
-  legalText: {fontSize: 12, lineHeight: 18, color: '#93849F', fontFamily: SANS_FONT},
-  legalLink: {fontSize: 12, lineHeight: 18, fontWeight: '600', color: '#7753B4', textDecorationLine: 'underline', fontFamily: SANS_MEDIUM},
+  termsRow: {flexDirection: 'row', alignItems: 'flex-start', marginBottom: 14, paddingHorizontal: 2, gap: 10},
+  checkbox: {width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: '#B8A8D4', backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', marginTop: 1},
+  checkboxChecked: {backgroundColor: '#7655B8', borderColor: '#7655B8'},
+  checkmark: {color: '#FFFFFF', fontSize: 13, fontWeight: '700', lineHeight: 15},
+  legalInline: {flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center'},
+  legalText: {fontSize: 12.5, lineHeight: 19, color: '#857293', fontFamily: SANS_FONT},
+  legalLink: {fontSize: 12.5, lineHeight: 19, fontWeight: '600', color: '#7753B4', textDecorationLine: 'underline', fontFamily: SANS_MEDIUM},
 });
