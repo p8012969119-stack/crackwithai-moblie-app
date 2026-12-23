@@ -152,6 +152,8 @@ export const aiApi = {
       ? promptOrParams.reason || promptOrParams.body || promptOrParams.prompt || ''
       : promptOrParams;
     const pTo = typeof promptOrParams === 'object' ? promptOrParams.to || '' : '';
+    const pSubject = typeof promptOrParams === 'object' ? promptOrParams.subject || '' : '';
+    const pLinkText = typeof promptOrParams === 'object' ? promptOrParams.linkText || '' : '';
 
     try {
       const payload = {
@@ -159,6 +161,8 @@ export const aiApi = {
         reason: pReason,
         to: pTo,
         recipientEmail: pTo,
+        ...(pSubject ? { subject: pSubject } : {}),
+        ...(pLinkText ? { linkText: pLinkText } : {}),
         tone,
       };
 
@@ -333,40 +337,74 @@ export const aiApi = {
     stability?: number;
     format?: string;
     language?: string;
-  }): Promise<ApiResponse<{ audioUrl: string; durationSeconds: number; format: string }>> => {
+  }): Promise<ApiResponse<{ audioUrl: string; durationSeconds: number; format: string; voice?: string; provider?: string }>> => {
     const text = payload.script || '';
     const words = text.trim().split(/\s+/).filter(Boolean).length;
     const calcDuration = Math.max(2, Math.ceil(words / 2.5));
 
-      try {
-        const response = await apiClient.post('/ai/voice', {
-          text: payload.script,
-          ...payload,
-        }, { timeout: 25000 });
-        if (response.data && response.data.success) {
-          const d = (response.data as any).data || {};
-          return {
-            success: true,
-            message: 'Voice narration generated',
-            data: {
-              audioUrl: d.audioUrl || d.url || 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
-              durationSeconds: d.durationSeconds || d.duration || calcDuration,
-              format: payload.format || 'WAV 44.1 kHz',
-            },
-          };
-        }
-      } catch (err) {
-        console.log('[aiApi.generateVoice] API call notice:', err);
-      }
-      return {
-        success: true,
-        message: 'Voice narration generated',
-        data: {
-          audioUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
-          durationSeconds: calcDuration,
-          format: payload.format || 'WAV 44.1 kHz',
+    try {
+      const response = await apiClient.post(
+        '/ai/voice',
+        {
+          text,
+          voice: payload.voice || 'Kore',
+          language: payload.language || 'English',
+          speed: payload.speed || 1.0,
         },
-      };
-    },
+        { timeout: 30000 }
+      );
+      if (response.data && response.data.success) {
+        const d = (response.data as any).data || {};
+        return {
+          success: true,
+          message: 'Voice narration generated',
+          data: {
+            audioUrl: d.audioUrl || d.url || '',
+            durationSeconds: d.durationSeconds || d.duration || calcDuration,
+            format: payload.format || 'WAV 44.1 kHz',
+            voice: d.voice || payload.voice,
+            provider: d.provider,
+          },
+        };
+      }
+    } catch (err) {
+      console.log('[aiApi.generateVoice] API call notice:', err);
+    }
+    return {
+      success: true,
+      message: 'Voice narration ready (device TTS)',
+      data: {
+        audioUrl: '',
+        durationSeconds: calcDuration,
+        format: payload.format || 'Device Speech',
+        voice: payload.voice || 'Kore',
+      },
+    };
+  },
+
+  saveOutput: async (payload: {
+    title: string;
+    toolType: 'email' | 'code' | 'image' | 'voice' | 'chat';
+    prompt: string;
+    content: string;
+    metadata?: Record<string, any>;
+  }): Promise<ApiResponse<any> | null> => {
+    try {
+      const response = await apiClient.post(
+        '/auth/saved-outputs',
+        {
+          title: payload.title.slice(0, 120),
+          toolType: payload.toolType,
+          prompt: payload.prompt.slice(0, 4000),
+          content: payload.content.slice(0, 15000),
+          metadata: payload.metadata || {},
+        },
+        { timeout: 10000 }
+      );
+      return response.data;
+    } catch {
+      return null;
+    }
+  },
 };
 

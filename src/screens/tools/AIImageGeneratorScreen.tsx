@@ -158,7 +158,7 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
     const fallbackUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(enhancedPrompt)}?width=${selectedRatio.width}&height=${selectedRatio.height}&seed=${seed}&nologo=true`;
 
     try {
-      const res = await aiApi.generateImage(enhancedPrompt, {
+      const res = await aiApi.generateImage(cleanPrompt, {
         style: selectedStyle.label,
         aspectRatio: selectedRatio.id,
         quality: 'high',
@@ -171,6 +171,16 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
         prompt: cleanPrompt,
         ratioValue: selectedRatio.ratioValue,
         styleName: selectedStyle.label,
+      });
+      void aiApi.saveOutput({
+        title: `Image: ${cleanPrompt.slice(0, 48)}${cleanPrompt.length > 48 ? '...' : ''}`,
+        toolType: 'image',
+        prompt: cleanPrompt,
+        content: finalUrl,
+        metadata: {
+          style: selectedStyle.label,
+          aspectRatio: selectedRatio.id,
+        },
       });
     } catch (err: any) {
       console.warn('[AIImageGeneratorScreen] Fallback image URL used:', err?.message || err);
@@ -314,7 +324,13 @@ export const AIImageGeneratorScreen = ({ navigation }: any) => {
                 )}
                 {imageFailed && (
                   <View style={styles.imageSpinnerOverlay}>
-                    <Text style={styles.imageErrorText}>Preview network slow — try regenerating</Text>
+                    <Text style={styles.imageErrorText}>Preview network slow — tap to retry</Text>
+                    <TouchableOpacity
+                      style={[styles.resultStyleBadge, { marginTop: 8 }]}
+                      onPress={handleGenerateImage}
+                    >
+                      <Text style={styles.resultStyleBadgeText}>↻ Retry</Text>
+                    </TouchableOpacity>
                   </View>
                 )}
               </TouchableOpacity>

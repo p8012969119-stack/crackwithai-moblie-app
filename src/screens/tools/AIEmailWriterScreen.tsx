@@ -136,9 +136,21 @@ export const AIEmailWriterScreen = ({ navigation }: any) => {
       );
 
       if (res.success && res.data && res.data.body) {
+        const finalSubject = res.data.subject || cleanSubject || 'Email Update';
+        const finalBody = res.data.body.replace(/CrackWithAI Team/gi, '[Your Name]');
         setGeneratedEmail({
-          subject: res.data.subject || cleanSubject || 'Email Update',
-          body: res.data.body.replace(/CrackWithAI Team/gi, '[Your Name]'),
+          subject: finalSubject,
+          body: finalBody,
+        });
+        void aiApi.saveOutput({
+          title: `Email: ${finalSubject.slice(0, 48)}`,
+          toolType: 'email',
+          prompt: cleanPrompt,
+          content: `Subject: ${finalSubject}\n\n${finalBody}`,
+          metadata: {
+            tone: selectedTone,
+            to: cleanTo,
+          },
         });
       } else {
         setGeneratedEmail({

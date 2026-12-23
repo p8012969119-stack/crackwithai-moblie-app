@@ -12,9 +12,11 @@ import {
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import Clipboard from '@react-native-clipboard/clipboard';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Tts from 'react-native-tts';
 import { aiApi } from '../../api/aiApi';
@@ -37,17 +39,21 @@ const ICON_PLAY: ImageSourcePropType = require('../../assets/glass-icons/voice_p
 const ICON_PAUSE: ImageSourcePropType = require('../../assets/glass-icons/voice_pause.png');
 
 const VOICES = [
-  { id: 'kore', name: 'Kore', label: 'Female', pitch: 1.0, rate: 0.50 },
-  { id: 'fenrir', name: 'Fenrir', label: 'Male', pitch: 0.85, rate: 0.48 },
-  { id: 'zephyr', name: 'Zephyr', label: 'Female Soft', pitch: 1.15, rate: 0.52 },
-  { id: 'puck', name: 'Puck', label: 'Male Dynamic', pitch: 0.95, rate: 0.55 },
+  { id: 'kore', name: 'Kore', label: 'Female • Clear & Warm', gender: 'female' as const, pitch: 1.05, rateOffset: 0 },
+  { id: 'zephyr', name: 'Zephyr', label: 'Female • Soft & Calm', gender: 'female' as const, pitch: 1.15, rateOffset: 0.02 },
+  { id: 'fenrir', name: 'Fenrir', label: 'Male • Deep & Studio', gender: 'male' as const, pitch: 0.82, rateOffset: -0.02 },
+  { id: 'puck', name: 'Puck', label: 'Male • Crisp & Dynamic', gender: 'male' as const, pitch: 0.94, rateOffset: 0.03 },
 ];
 
 const SPEEDS = [
-  { id: '0.8', label: '0.8x Slow', shortLabel: '0.8x', rate: 0.40 },
+  { id: '0.75', label: '0.75x Slow', shortLabel: '0.75x', rate: 0.38 },
   { id: '1.0', label: '1.0x Normal', shortLabel: '1.0x', rate: 0.50 },
-  { id: '1.2', label: '1.2x Fast', shortLabel: '1.2x', rate: 0.60 },
+  { id: '1.25', label: '1.25x Fast', shortLabel: '1.25x', rate: 0.62 },
+  { id: '1.5', label: '1.5x Turbo', shortLabel: '1.5x', rate: 0.72 },
 ];
+
+const FEMALE_VOICE_HINTS = ['female', 'woman', 'samantha', 'karen', 'tessa', 'veena', 'lekha', 'victoria', 'moira', 'fiona', 'siri', 'zira', 'hazel', 'susan', 'aria', 'jenny', 'emma', 'en-us-x-sfg', 'en-us-x-tpf', 'en-in-x-ena', 'en-gb-x-gba'];
+const MALE_VOICE_HINTS = ['male', 'man', 'daniel', 'alex', 'rishi', 'arthur', 'aaron', 'fred', 'oliver', 'david', 'mark', 'george', 'ryan', 'guy', 'en-us-x-tpd', 'en-us-x-iom', 'en-in-x-enc', 'en-gb-x-gbd'];
 
 const SCRIPT_IDEAS = [
   'Welcome to CrackWithAI. Today we will master modern software architecture in ten minutes.',
@@ -70,11 +76,15 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [speedModalOpen, setSpeedModalOpen] = useState(false);
   const [ideasModalOpen, setIdeasModalOpen] = useState(false);
+  const [pageModalOpen, setPageModalOpen] = useState(false);
+  const [pageDraft, setPageDraft] = useState('');
   const [copiedScript, setCopiedScript] = useState(false);
+  const [deviceVoices, setDeviceVoices] = useState<{ female: string[]; male: string[] }>({ female: [], male: [] });
   const [generatedVoice, setGeneratedVoice] = useState<{
     script: string;
     voice: string;
     speed: string;
+    durationSeconds?: number;
   } | null>(null);
 
   const firstName = useMemo(() => {
@@ -102,10 +112,11 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
 
   useEffect(() => {
     const onBackPress = () => {
-      if (voiceModalOpen || speedModalOpen || ideasModalOpen) {
+      if (voiceModalOpen || speedModalOpen || ideasModalOpen || pageModalOpen) {
         setVoiceModalOpen(false);
         setSpeedModalOpen(false);
         setIdeasModalOpen(false);
+        setPageModalOpen(false);
         return true;
       }
       handleGoBack();
@@ -113,18 +124,42 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
     };
     const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => subscription.remove();
-  }, [navigation, voiceModalOpen, speedModalOpen, ideasModalOpen]);
+  }, [navigation, voiceModalOpen, speedModalOpen, ideasModalOpen, pageModalOpen]);
 
   useEffect(() => {
+    let finishSub: any;
+    let cancelSub: any;
     try {
       Tts.setDefaultRate(0.5);
       Tts.setDefaultPitch(1.0);
-      Tts.addEventListener('tts-finish', () => setIsPlaying(false));
-      Tts.addEventListener('tts-cancel', () => setIsPlaying(false));
+      finishSub = Tts.addEventListener('tts-finish', () => setIsPlaying(false));
+      cancelSub = Tts.addEventListener('tts-cancel', () => setIsPlaying(false));
+      Tts.voices()
+        .then((voices: any[]) => {
+          if (!Array.isArray(voices)) return;
+          const enVoices = voices.filter(
+            (v) => !v?.notInstalled && String(v?.language || '').toLowerCase().startsWith('en')
+          );
+          const pool = enVoices.length > 0 ? enVoices : voices.filter((v) => !v?.notInstalled);
+          const female: string[] = [];
+          const male: string[] = [];
+          for (const v of pool) {
+            const hay = `${v?.id || ''} ${v?.name || ''}`.toLowerCase();
+            if (FEMALE_VOICE_HINTS.some((h) => hay.includes(h))) {
+              female.push(v.id);
+            } else if (MALE_VOICE_HINTS.some((h) => hay.includes(h))) {
+              male.push(v.id);
+            }
+          }
+          setDeviceVoices({ female, male });
+        })
+        .catch(() => {});
     } catch {}
 
     return () => {
       try {
+        finishSub?.remove?.();
+        cancelSub?.remove?.();
         Tts.stop();
       } catch {}
     };
@@ -138,13 +173,27 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
     }
   }, [generatedVoice]);
 
-  const playSpeech = (textToSpeak: string) => {
+  const playSpeech = async (
+    textToSpeak: string,
+    voiceOverride = selectedVoice,
+    speedIdOverride = selectedSpeed
+  ) => {
     try {
       Tts.stop();
       setIsPlaying(true);
-      const speedObj = SPEEDS.find((s) => s.id === selectedSpeed) || SPEEDS[1];
-      Tts.setDefaultPitch(selectedVoice.pitch);
-      Tts.setDefaultRate(speedObj.rate);
+      const speedObj = SPEEDS.find((s) => s.id === speedIdOverride) || SPEEDS[1];
+      const genderList =
+        voiceOverride.gender === 'female' ? deviceVoices.female : deviceVoices.male;
+      const voiceSlot = voiceOverride.id === 'zephyr' || voiceOverride.id === 'puck' ? 1 : 0;
+      const systemVoiceId = genderList[voiceSlot] || genderList[0];
+      if (systemVoiceId) {
+        try {
+          await Tts.setDefaultVoice(systemVoiceId);
+        } catch {}
+      }
+      const effectiveRate = Math.max(0.25, Math.min(0.95, speedObj.rate + voiceOverride.rateOffset));
+      Tts.setDefaultPitch(voiceOverride.pitch);
+      Tts.setDefaultRate(effectiveRate);
       Tts.speak(textToSpeak);
     } catch (e) {
       console.warn('TTS playback error', e);
@@ -159,11 +208,29 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
     setIsPlaying(false);
   };
 
+  const handlePasteFromClipboard = async (target: 'script' | 'modal' = 'script') => {
+    try {
+      const clip = (await Clipboard.getString())?.trim() || '';
+      if (!clip) {
+        Alert.alert('Clipboard Empty', 'Copy any page, article, or PDF text first, then tap Paste.');
+        return;
+      }
+      const trimmed = clip.slice(0, 15000);
+      if (target === 'modal') {
+        setPageDraft((prev) => (prev.trim() ? `${prev.trim()}\n\n${trimmed}` : trimmed).slice(0, 15000));
+      } else {
+        setScript((prev) => (prev.trim() ? `${prev.trim()}\n\n${trimmed}` : trimmed).slice(0, 15000));
+      }
+    } catch {
+      Alert.alert('Paste Error', 'Unable to read clipboard content.');
+    }
+  };
+
   const handleGenerateVoice = async () => {
     stopListening();
     const cleanScript = script.trim();
     if (!cleanScript) {
-      Alert.alert('Input Required', 'Please enter script text below or tap the mic icon to speak.');
+      Alert.alert('Input Required', 'Please enter or paste page text below, or tap the mic icon to speak.');
       return;
     }
 
@@ -171,23 +238,53 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
     setGeneratedVoice(null);
 
     const speedVal = parseFloat(selectedSpeed) || 1.0;
+    const words = cleanScript.split(/\s+/).filter(Boolean).length;
+    const estDuration = Math.max(2, Math.ceil(words / (2.5 * speedVal)));
+
     const output = {
       script: cleanScript,
-      voice: selectedVoice.name,
+      voice: `${selectedVoice.name} (${selectedVoice.gender === 'female' ? 'Female' : 'Male'})`,
       speed: `${selectedSpeed}x`,
+      durationSeconds: estDuration,
     };
 
     setGeneratedVoice(output);
-    playSpeech(cleanScript);
+    void playSpeech(cleanScript, selectedVoice, selectedSpeed);
     setGenerating(false);
 
-    // Background server audio persistence without blocking user playback
-    void aiApi.generateVoice({
-      script: cleanScript,
-      voice: selectedVoice.name,
-      speed: speedVal,
-    }).catch(() => {});
+    // Sync with backend AI Voice API & save to SavedOutput collection
+    void (async () => {
+      try {
+        const res = await aiApi.generateVoice({
+          script: cleanScript,
+          voice: selectedVoice.name,
+          speed: speedVal,
+          language: 'English',
+        });
+        if (res?.data?.durationSeconds) {
+          setGeneratedVoice((prev) =>
+            prev ? { ...prev, durationSeconds: res.data.durationSeconds } : prev
+          );
+        }
+        await aiApi.saveOutput({
+          title: `Voice: ${cleanScript.slice(0, 48)}${cleanScript.length > 48 ? '...' : ''}`,
+          toolType: 'voice',
+          prompt: cleanScript,
+          content: cleanScript,
+          metadata: {
+            voice: selectedVoice.name,
+            gender: selectedVoice.gender,
+            speed: speedVal,
+            words,
+            durationSeconds: res?.data?.durationSeconds || estDuration,
+          },
+        });
+      } catch {}
+    })();
   };
+
+  const wordCount = useMemo(() => script.trim().split(/\s+/).filter(Boolean).length, [script]);
+  const pageCount = Math.max(1, Math.ceil(wordCount / 250));
 
   const activeSpeedObj = SPEEDS.find((s) => s.id === selectedSpeed) || SPEEDS[1];
 
@@ -223,8 +320,32 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
               Hello, <Text style={styles.greetingAccent}>{firstName}</Text>
             </Text>
             <Text style={styles.greetingSub}>
-              Choose voice profile & speed, then speak or type your script below.
+              Convert pages, PDFs, notes, or voice input into natural speech (2 Male & 2 Female voices).
             </Text>
+            <View style={styles.quickDocRow}>
+              <TouchableOpacity
+                style={styles.quickDocBtn}
+                onPress={() => handlePasteFromClipboard('script')}
+                activeOpacity={0.82}
+              >
+                <Text style={styles.quickDocBtnText}>📋 Paste Page</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.quickDocBtn}
+                onPress={() => {
+                  setPageDraft(script);
+                  setPageModalOpen(true);
+                }}
+                activeOpacity={0.82}
+              >
+                <Text style={styles.quickDocBtnText}>📄 Add Page / PDF Text</Text>
+              </TouchableOpacity>
+            </View>
+            {wordCount > 0 && (
+              <Text style={styles.docStatsText}>
+                {wordCount} words · ~{pageCount} {pageCount === 1 ? 'page' : 'pages'} · {selectedVoice.name} ({selectedVoice.gender}) · {selectedSpeed}x
+              </Text>
+            )}
           </View>
 
           {/* GENERATED VOICE PLAYER CARD */}
@@ -323,13 +444,13 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
         <ToolBottomInputBar
           value={script}
           onChangeText={setScript}
-          placeholder="Enter script to speak..."
+          placeholder="Paste page/PDF text or tap mic to speak..."
           isListening={isListening}
           onToggleListening={toggleListening}
           onSubmit={handleGenerateVoice}
           loading={generating}
           toolIcon={ICON_TOOL_VOICE}
-          modeLabel={selectedVoice.name}
+          modeLabel={`${selectedVoice.name} (${selectedVoice.gender === 'female' ? 'F' : 'M'})`}
           onPressMode={() => setVoiceModalOpen(true)}
           extraPills={[
             {
@@ -344,7 +465,7 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
           ]}
           ideasLabel="Scripts"
           onPressPlus={() => setIdeasModalOpen(true)}
-          maxLength={1000}
+          maxLength={15000}
           bottomInset={insets.bottom}
         />
       </KeyboardAvoidingView>
@@ -369,6 +490,14 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
                   onPress={() => {
                     setSelectedVoice(v);
                     setVoiceModalOpen(false);
+                    if (generatedVoice) {
+                      setGeneratedVoice((prev) =>
+                        prev ? { ...prev, voice: `${v.name} (${v.gender === 'female' ? 'Female' : 'Male'})` } : prev
+                      );
+                      if (isPlaying) {
+                        void playSpeech(generatedVoice.script, v, selectedSpeed);
+                      }
+                    }
                   }}
                 >
                   <Image source={ICON_WAVEFORM} style={styles.sheetOptionIcon} resizeMode="contain" />
@@ -404,6 +533,14 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
                   onPress={() => {
                     setSelectedSpeed(s.id);
                     setSpeedModalOpen(false);
+                    if (generatedVoice) {
+                      setGeneratedVoice((prev) =>
+                        prev ? { ...prev, speed: `${s.id}x` } : prev
+                      );
+                      if (isPlaying) {
+                        void playSpeech(generatedVoice.script, selectedVoice, s.id);
+                      }
+                    }
                   }}
                 >
                   <Image source={ICON_SPEED} style={styles.sheetOptionIcon} resizeMode="contain" />
@@ -441,6 +578,56 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
                 <Text style={styles.sampleScriptText}>{sample}</Text>
               </TouchableOpacity>
             ))}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* ADD PAGE / PDF TEXT MODAL */}
+      <Modal
+        visible={pageModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setPageModalOpen(false)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setPageModalOpen(false)}>
+          <Pressable style={[styles.sheetCard, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+            <View style={styles.sheetHandle} />
+            <View style={styles.pageModalHeader}>
+              <Text style={styles.sheetTitle}>Add Page / PDF Text</Text>
+              <TouchableOpacity
+                style={styles.quickDocBtn}
+                onPress={() => handlePasteFromClipboard('modal')}
+              >
+                <Text style={styles.quickDocBtnText}>📋 Paste</Text>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={styles.pageTextArea}
+              multiline
+              maxLength={15000}
+              placeholder="Paste long article, book page, study notes, or PDF text here..."
+              placeholderTextColor={TOOL_THEME.placeholder}
+              value={pageDraft}
+              onChangeText={setPageDraft}
+              textAlignVertical="top"
+            />
+            <View style={styles.pageModalFooter}>
+              <TouchableOpacity
+                style={styles.secondaryActionBtn}
+                onPress={() => setPageDraft('')}
+              >
+                <Text style={styles.secondaryActionText}>Clear</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.playToggleBtn, { flex: 1 }]}
+                onPress={() => {
+                  setScript(pageDraft.trim());
+                  setPageModalOpen(false);
+                }}
+              >
+                <Text style={styles.playTextWhite}>Use This Text</Text>
+              </TouchableOpacity>
+            </View>
           </Pressable>
         </Pressable>
       </Modal>
@@ -483,6 +670,54 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     color: TOOL_THEME.textSecondary,
     fontWeight: '500',
+  },
+  quickDocRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+  },
+  quickDocBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: TOOL_THEME.violetBorder,
+  },
+  quickDocBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: TOOL_THEME.violet,
+  },
+  docStatsText: {
+    marginTop: 8,
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: TOOL_THEME.violetText,
+  },
+  pageModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  pageTextArea: {
+    minHeight: 180,
+    maxHeight: 280,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.border,
+    backgroundColor: TOOL_THEME.surface,
+    padding: 12,
+    fontSize: 14,
+    lineHeight: 20,
+    color: TOOL_THEME.textPrimary,
+    marginBottom: 12,
+  },
+  pageModalFooter: {
+    flexDirection: 'row',
+    gap: 10,
   },
 
   bentoRow: {
