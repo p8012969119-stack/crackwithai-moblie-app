@@ -12,7 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { COLORS, SPACING } from '../../constants/theme';
 import { Header } from '../../components/Header';
-import { apiClient } from '../../api/client';
+import { notificationApi, BackendNotification } from '../../api/notificationApi';
 import { useAuth } from '../../store/AuthContext';
 
 interface NotificationItem {
@@ -24,6 +24,45 @@ interface NotificationItem {
   type: 'welcome' | 'streak' | 'milestone' | 'certificate' | 'ai';
   targetScreen?: string;
 }
+
+const formatRelativeTime = (isoDate?: string): string => {
+  if (!isoDate) return 'Recent';
+  const ts = new Date(isoDate).getTime();
+  if (!Number.isFinite(ts)) return 'Recent';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  if (diffDays === 1) return '1 day ago';
+  if (diffDays < 7) return `${diffDays} days ago`;
+  return new Date(ts).toLocaleDateString();
+};
+
+const mapNotificationType = (n: BackendNotification): NotificationItem['type'] => {
+  if (n.type === 'certificate' || n.metadata?.event === 'certificate_issued') {
+    return 'certificate';
+  }
+  if (n.type === 'assignment' || n.metadata?.event === 'daily_task_reminder') {
+    return n.title?.toLowerCase().includes('streak') ? 'streak' : 'milestone';
+  }
+  if (n.type === 'course') return 'milestone';
+  return 'welcome';
+};
+
+const resolveTargetScreen = (n: BackendNotification): string => {
+  if (n.metadata?.targetScreen) return n.metadata.targetScreen;
+  if (n.type === 'certificate' || n.metadata?.event === 'certificate_issued') {
+    return 'Certificates';
+  }
+  if (n.type === 'assignment' || n.metadata?.event === 'daily_task_reminder') {
+    return 'HomeTab';
+  }
+  if (n.type === 'course') return 'FullStackTab';
+  return 'HomeTab';
+};
 
 export const NotificationsScreen = ({ navigation }: any) => {
   const { user } = useAuth();
@@ -92,17 +131,17 @@ export const NotificationsScreen = ({ navigation }: any) => {
 
   const fetchNotifications = useCallback(async () => {
     try {
-      const res = await apiClient.get('/notification/my');
-      const items = res?.data?.data || res?.data;
+      const res = await notificationApi.getMyNotifications({ limit: 30 });
+      const items = res?.data;
       if (Array.isArray(items) && items.length > 0) {
-        const mapped: NotificationItem[] = items.map((n: any) => ({
+        const mapped: NotificationItem[] = items.map((n) => ({
           id: String(n._id || n.id),
           title: n.title || 'Notification',
           message: n.message || '',
-          time: n.createdAt ? new Date(n.createdAt).toLocaleDateString() : 'Recent',
+          time: formatRelativeTime(n.createdAt),
           unread: !n.isRead,
-          type: n.type || 'welcome',
-          targetScreen: n.targetScreen || 'HomeTab',
+          type: mapNotificationType(n),
+          targetScreen: resolveTargetScreen(n),
         }));
         setNotifications(mapped);
       } else {
@@ -130,7 +169,7 @@ export const NotificationsScreen = ({ navigation }: any) => {
   const markAllAsRead = async () => {
     setNotifications((prev) => prev.map((item) => ({ ...item, unread: false })));
     try {
-      await apiClient.patch('/notification/my/read-all');
+      await notificationApi.markAllAsRead();
     } catch {}
   };
 
@@ -140,7 +179,7 @@ export const NotificationsScreen = ({ navigation }: any) => {
     );
     try {
       if (item.id && !item.id.startsWith('notif-')) {
-        await apiClient.patch(`/notification/my/${item.id}/read`);
+        await notificationApi.markAsRead(item.id);
       }
     } catch {}
 

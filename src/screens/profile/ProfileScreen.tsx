@@ -212,10 +212,18 @@ export const ProfileScreen = ({ navigation }: any) => {
   const [fullstackProgress, setFullstackProgress] = useState<FullStackCourseProgress | null>(null);
 
   const [notifModalVisible, setNotifModalVisible] = useState<boolean>(false);
-  const [dailyReminders, setDailyReminders] = useState<boolean>(true);
-  const [quizAlerts, setQuizAlerts] = useState<boolean>(true);
-  const [newCourseAlerts, setNewCourseAlerts] = useState<boolean>(true);
-  const [communityAlerts, setCommunityAlerts] = useState<boolean>(false);
+  const [dailyReminders, setDailyReminders] = useState<boolean>(
+    user?.notificationPreferences?.dailyReminders !== false
+  );
+  const [quizAlerts, setQuizAlerts] = useState<boolean>(
+    user?.notificationPreferences?.quizAlerts !== false
+  );
+  const [newCourseAlerts, setNewCourseAlerts] = useState<boolean>(
+    user?.notificationPreferences?.newCourseAlerts !== false
+  );
+  const [communityAlerts, setCommunityAlerts] = useState<boolean>(
+    Boolean(user?.notificationPreferences?.communityAlerts)
+  );
 
   const [supportModalVisible, setSupportModalVisible] = useState<boolean>(false);
   const [supportMessage, setSupportMessage] = useState<string>('');
@@ -285,9 +293,24 @@ export const ProfileScreen = ({ navigation }: any) => {
     }
   };
 
-  const handleSaveNotifications = () => {
-    Alert.alert('Preferences Saved', 'Your notification preferences have been updated!');
-    setNotifModalVisible(false);
+  const handleSaveNotifications = async () => {
+    try {
+      await userApi.updateProfile({
+        notificationPreferences: {
+          dailyReminders,
+          quizAlerts,
+          newCourseAlerts,
+          communityAlerts,
+        },
+      });
+      if (refreshProfile) {
+        await refreshProfile();
+      }
+      Alert.alert('Preferences Saved', 'Your notification preferences have been updated!');
+      setNotifModalVisible(false);
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Failed to save notification preferences.');
+    }
   };
 
   const handleSendSupportMessage = () => {

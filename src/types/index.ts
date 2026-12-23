@@ -11,6 +11,12 @@ export interface User {
   taskStreak?: number;
   courseStreak?: number;
   twoFactorEnabled?: boolean;
+  notificationPreferences?: {
+    dailyReminders?: boolean;
+    quizAlerts?: boolean;
+    newCourseAlerts?: boolean;
+    communityAlerts?: boolean;
+  };
   goldCoins?: number;
   coins?: number;
   xp?: number;
