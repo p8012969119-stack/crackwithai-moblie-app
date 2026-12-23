@@ -7,6 +7,7 @@ import {Button} from '../../components/Button';
 import {Input} from '../../components/Input';
 import {AnimatedEyeToggle} from '../../components/AnimatedAuthIcons';
 import {LoginMascot, LoginMascotHandle} from '../../components/LoginMascot';
+import {LegalPolicyModal, LegalTab} from '../../components/LegalPolicyModal';
 import {probeFastestApiUrl} from '../../constants/config';
 
 const gradient = ['#EEE7FC', '#F0E9FC', '#F2ECFD', '#F4EFFD', '#F6F2FD', '#F8F5FE', '#FAF8FE', '#FCFAFF', '#FDFCFF', '#FFFFFF'];
@@ -24,6 +25,8 @@ export const LoginScreen = ({navigation}: {navigation: {navigate: (route: string
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [emailFocused, setEmailFocused] = useState(false);
   const [passwordFocused, setPasswordFocused] = useState(false);
+  const [legalVisible, setLegalVisible] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalTab>('terms');
   const mascot = useRef<LoginMascotHandle>(null);
   const emailSeat = useRef<View>(null);
   const submitLock = useRef(false);
@@ -114,8 +117,20 @@ export const LoginScreen = ({navigation}: {navigation: {navigate: (route: string
           <Button title={busy ? 'Signing in…' : 'Sign In'} onPress={handleLogin} loading={busy} disabled={busy} size="large" style={s.submit} />
         </View>
         <View style={s.footer}><Text style={s.footerText}>New to CrackWithAI?</Text><TouchableOpacity accessibilityRole="button" disabled={busy} onPress={() => navigation.navigate('Register')} style={s.register}><Text style={s.link}>Create Account</Text></TouchableOpacity></View>
+        <View style={s.legalWrap}>
+          <Text style={s.legalText}>By signing in, you agree to our </Text>
+          <TouchableOpacity accessibilityRole="link" disabled={busy} onPress={() => {setLegalTab('terms'); setLegalVisible(true);}}>
+            <Text style={s.legalLink}>Terms & Conditions</Text>
+          </TouchableOpacity>
+          <Text style={s.legalText}> and </Text>
+          <TouchableOpacity accessibilityRole="link" disabled={busy} onPress={() => {setLegalTab('privacy'); setLegalVisible(true);}}>
+            <Text style={s.legalLink}>Privacy Policy</Text>
+          </TouchableOpacity>
+          <Text style={s.legalText}>.</Text>
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
+    <LegalPolicyModal visible={legalVisible} initialTab={legalTab} onClose={() => setLegalVisible(false)} />
   </SafeAreaView>;
 };
 
@@ -138,4 +153,7 @@ const s = StyleSheet.create({
   error: {backgroundColor: '#FFF0ED', padding: 12, borderRadius: 12, marginBottom: 12}, errorText: {fontSize: 13, lineHeight: 19, color: '#9C4E50', fontFamily: SANS_FONT},
   submit: {backgroundColor: '#7655B8', borderRadius: 18, height: 54, shadowColor: '#8A65B8', shadowOpacity: .18, shadowOffset: {width: 0, height: 5}, shadowRadius: 12},
   footer: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', marginTop: 15, gap: 6}, footerText: {fontSize: 13, color: '#93849F', fontFamily: SANS_FONT}, register: {minHeight: 44, justifyContent: 'center'},
+  legalWrap: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', marginTop: 8, paddingHorizontal: 12},
+  legalText: {fontSize: 12, lineHeight: 18, color: '#93849F', fontFamily: SANS_FONT},
+  legalLink: {fontSize: 12, lineHeight: 18, fontWeight: '600', color: '#7753B4', textDecorationLine: 'underline', fontFamily: SANS_MEDIUM},
 });
