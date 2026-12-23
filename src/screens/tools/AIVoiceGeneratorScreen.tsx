@@ -76,6 +76,7 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [speedModalOpen, setSpeedModalOpen] = useState(false);
   const [ideasModalOpen, setIdeasModalOpen] = useState(false);
+  const [attachModalOpen, setAttachModalOpen] = useState(false);
   const [pageModalOpen, setPageModalOpen] = useState(false);
   const [pageDraft, setPageDraft] = useState('');
   const [copiedScript, setCopiedScript] = useState(false);
@@ -112,11 +113,12 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
 
   useEffect(() => {
     const onBackPress = () => {
-      if (voiceModalOpen || speedModalOpen || ideasModalOpen || pageModalOpen) {
+      if (voiceModalOpen || speedModalOpen || ideasModalOpen || pageModalOpen || attachModalOpen) {
         setVoiceModalOpen(false);
         setSpeedModalOpen(false);
         setIdeasModalOpen(false);
         setPageModalOpen(false);
+        setAttachModalOpen(false);
         return true;
       }
       handleGoBack();
@@ -124,7 +126,7 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
     };
     const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
     return () => subscription.remove();
-  }, [navigation, voiceModalOpen, speedModalOpen, ideasModalOpen, pageModalOpen]);
+  }, [navigation, voiceModalOpen, speedModalOpen, ideasModalOpen, pageModalOpen, attachModalOpen]);
 
   useEffect(() => {
     let finishSub: any;
@@ -320,27 +322,8 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
               Hello, <Text style={styles.greetingAccent}>{firstName}</Text>
             </Text>
             <Text style={styles.greetingSub}>
-              Convert pages, PDFs, notes, or voice input into natural speech (2 Male & 2 Female voices).
+              Tap + in the input bar to add pages, PDFs, or files — or tap the mic to speak.
             </Text>
-            <View style={styles.quickDocRow}>
-              <TouchableOpacity
-                style={styles.quickDocBtn}
-                onPress={() => handlePasteFromClipboard('script')}
-                activeOpacity={0.82}
-              >
-                <Text style={styles.quickDocBtnText}>📋 Paste Page</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.quickDocBtn}
-                onPress={() => {
-                  setPageDraft(script);
-                  setPageModalOpen(true);
-                }}
-                activeOpacity={0.82}
-              >
-                <Text style={styles.quickDocBtnText}>📄 Add Page / PDF Text</Text>
-              </TouchableOpacity>
-            </View>
             {wordCount > 0 && (
               <Text style={styles.docStatsText}>
                 {wordCount} words · ~{pageCount} {pageCount === 1 ? 'page' : 'pages'} · {selectedVoice.name} ({selectedVoice.gender}) · {selectedSpeed}x
@@ -464,6 +447,7 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
             },
           ]}
           ideasLabel="Scripts"
+          onPressAttach={() => setAttachModalOpen(true)}
           onPressPlus={() => setIdeasModalOpen(true)}
           maxLength={15000}
           bottomInset={insets.bottom}
@@ -582,6 +566,78 @@ export const AIVoiceGeneratorScreen = ({ navigation }: any) => {
         </Pressable>
       </Modal>
 
+      {/* + ATTACH MENU MODAL (FILES / PDF / PAGES / COPY-PASTE) */}
+      <Modal
+        visible={attachModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setAttachModalOpen(false)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setAttachModalOpen(false)}>
+          <Pressable style={[styles.sheetCard, { paddingBottom: insets.bottom + 18 }]} onPress={() => {}}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Add Files, PDF & Pages</Text>
+
+            <TouchableOpacity
+              style={styles.sheetOptionRow}
+              onPress={() => {
+                setAttachModalOpen(false);
+                void handlePasteFromClipboard('script');
+              }}
+            >
+              <Text style={styles.attachEmoji}>📋</Text>
+              <View style={styles.flex}>
+                <Text style={styles.sheetOptionName}>Paste Page / Copied Text</Text>
+                <Text style={styles.sheetOptionDesc}>Instantly paste copied PDF, article, or document text</Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.sheetOptionRow}
+              onPress={() => {
+                setAttachModalOpen(false);
+                setPageDraft(script);
+                setPageModalOpen(true);
+              }}
+            >
+              <Text style={styles.attachEmoji}>📄</Text>
+              <View style={styles.flex}>
+                <Text style={styles.sheetOptionName}>Add PDF / Multi-Page Document</Text>
+                <Text style={styles.sheetOptionDesc}>Open full-page editor for long PDFs, notes & chapters</Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.sheetOptionRow}
+              onPress={() => {
+                setAttachModalOpen(false);
+                setIdeasModalOpen(true);
+              }}
+            >
+              <Text style={styles.attachEmoji}>📁</Text>
+              <View style={styles.flex}>
+                <Text style={styles.sheetOptionName}>Sample Pages & Scripts</Text>
+                <Text style={styles.sheetOptionDesc}>Load ready-to-read sample pages and scripts</Text>
+              </View>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.sheetOptionRow}
+              onPress={() => {
+                setAttachModalOpen(false);
+                toggleListening();
+              }}
+            >
+              <Text style={styles.attachEmoji}>🎙️</Text>
+              <View style={styles.flex}>
+                <Text style={styles.sheetOptionName}>Voice Input (Dictate)</Text>
+                <Text style={styles.sheetOptionDesc}>Speak into the microphone to convert speech to text</Text>
+              </View>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       {/* ADD PAGE / PDF TEXT MODAL */}
       <Modal
         visible={pageModalOpen}
@@ -695,6 +751,11 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '600',
     color: TOOL_THEME.violetText,
+  },
+  attachEmoji: {
+    fontSize: 22,
+    width: 28,
+    textAlign: 'center',
   },
   pageModalHeader: {
     flexDirection: 'row',

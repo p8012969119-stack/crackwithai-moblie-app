@@ -99,6 +99,7 @@ interface ToolBottomInputBarProps {
   onSubmit: () => void;
   loading?: boolean;
   onPressPlus?: () => void;
+  onPressAttach?: () => void;
   toolIcon?: ImageSourcePropType;
   modeLabel?: string;
   onPressMode?: () => void;
@@ -118,6 +119,7 @@ export const ToolBottomInputBar: React.FC<ToolBottomInputBarProps> = ({
   onSubmit,
   loading = false,
   onPressPlus,
+  onPressAttach,
   toolIcon,
   modeLabel,
   onPressMode,
@@ -190,6 +192,16 @@ export const ToolBottomInputBar: React.FC<ToolBottomInputBarProps> = ({
         </View>
 
         <View style={styles.actionsRow}>
+          {onPressAttach && (
+            <TouchableOpacity
+              style={styles.attachPlusBtn}
+              onPress={onPressAttach}
+              activeOpacity={0.8}
+              accessibilityLabel="Add files, PDF, or pages"
+            >
+              <Image source={ICON_PLUS} style={styles.attachPlusIcon} resizeMode="contain" />
+            </TouchableOpacity>
+          )}
           <View style={styles.leftScrollWrap}>
             <ScrollView
               horizontal
@@ -515,5 +527,21 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     tintColor: '#FFFFFF',
+  },
+  attachPlusBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: TOOL_THEME.violetLight,
+    borderWidth: 1,
+    borderColor: TOOL_THEME.violetBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  attachPlusIcon: {
+    width: 16,
+    height: 16,
+    tintColor: TOOL_THEME.violet,
   },
 });
